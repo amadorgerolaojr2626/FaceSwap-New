@@ -2,6 +2,7 @@ package com.faceswapnew
 
 import android.graphics.Bitmap
 import android.media.*
+import android.os.SystemClock
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.max
@@ -28,6 +29,7 @@ class VideoSwapExporter(
         var srcAligned: Bitmap? = null
         var seedAligned: Bitmap? = null
         try {
+            onProgress("Stage 1/6: opening video and reading duration…")
             retriever.setDataSource(videoFile.absolutePath)
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 ?: error("Cannot read video duration")
@@ -39,12 +41,14 @@ class VideoSwapExporter(
             first.recycle()
             require(w >= 128 && h >= 128) { "Video resolution is too small" }
 
+            onProgress("Stage 2/6: aligning source and selected target faces…")
             val seedFrame = retriever.getFrameAtTime(seedTimeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
                 ?: error("Cannot decode selected target frame")
-            seedAligned = FaceAligner.align(seedFrame, seedFace.landmarks, 112)
-            seedFrame.recycle()
+            seedAligned = try { FaceAligner.align(seedFrame, seedFace.landmarks, 112) }
+                finally { seedFrame.recycle() }
             srcAligned = FaceAligner.align(sourcePhoto, sourceFace.landmarks, 112)
 
+            onProgress("Stage 3/6: loading AI models and extracting face identities…")
             detector = ScrfdDetector(ai.onnxruntime.OrtEnvironment.getEnvironment(), detectorPath)
             engine = FaceSwapInference(ai.onnxruntime.OrtEnvironment.getEnvironment(),
                 recognizerPath, swapperPath, emapPath)
@@ -58,7 +62,7 @@ class VideoSwapExporter(
                 info.isEncoder && info.supportedTypes.any { it.equals(mime, true) } &&
                     runCatching { info.getCapabilitiesForType(mime).colorFormats.contains(
                         MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar) }.getOrDefault(false)
-            } ?: error("No AVC YUV420 semi-planar encoder found")
+            } ?: error("No AVC YUV420 semi-planar encoder found on this phone")
             val fmt = MediaFormat.createVideoFormat(mime, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
                 setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
@@ -83,57 +87,69 @@ class VideoSwapExporter(
             val stepUs = 1_000_000L / FPS
             val frameCount = ((duration * 1000L + stepUs - 1) / stepUs).toInt()
             var previous = seedFace
+            onProgress("Stage 4/6: processing $frameCount frames at $FPS FPS…")
 
             for (i in 0 until frameCount) {
                 val pts = i * stepUs
-                val frame = retriever.getFrameAtTime(pts, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
+                onProgress("Processing ${(i + 1) * 100 / frameCount}% — frame ${i + 1}/$frameCount (decoding)")
+                val frame = retriever.getFrameAtTime(pts, MediaMetadataRetriever.OPTION_CLOSEST)
+                    ?: error("Could not decode video frame ${i + 1}/$frameCount")
                 var merged: Bitmap? = null
                 var resized: Bitmap? = null
                 try {
                     var frameOut = frame
                     if (pts / 1000L >= seedTimeMs) {
-                        val candidates = detector.detect(frame).filter { it.landmarks.size == 5 }
-                            .sortedBy { geom(previous, it, frame.width, frame.height) }.take(3)
-                        var chosen: ScrfdFace? = null
-                        var bestSimilarity = -1f
-                        var bestScore = Float.MAX_VALUE
-                        for (candidate in candidates) {
-                            val aligned = FaceAligner.align(frame, candidate.landmarks, 112)
-                            val id = try { engine.createIdentity(aligned) } finally { aligned.recycle() }
-                            val sim = cosine(targetId, id)
-                            val score = (1f - sim) * 0.75f +
-                                geom(previous, candidate, frame.width, frame.height) * 0.25f
-                            if (score < bestScore) { bestScore = score; bestSimilarity = sim; chosen = candidate }
-                        }
-                        val face = chosen
-                        if (face != null && bestSimilarity >= 0.28f && bestScore < 0.95f) {
-                            previous = face
-                            val aligned = FaceAligner.align(frame, face.landmarks, 128)
-                            val swapped = try { engine.swapAligned(aligned, sourceId) } finally { aligned.recycle() }
-                            merged = try { FaceCompositor.composite(frame, face.landmarks, swapped) }
-                                finally { swapped.recycle() }
-                            frameOut = merged!!
+                        onProgress("Processing ${(i + 1) * 100 / frameCount}% — frame ${i + 1}/$frameCount (detecting face)")
+                        // First choose the geometrically closest candidate, then run one ArcFace
+                        // check. Running three identity inferences on every frame was too slow.
+                        val candidate = detector.detect(frame)
+                            .filter { it.landmarks.size == 5 }
+                            .minByOrNull { geom(previous, it, frame.width, frame.height) }
+                        if (candidate != null) {
+                            onProgress("Processing ${(i + 1) * 100 / frameCount}% — frame ${i + 1}/$frameCount (checking identity)")
+                            val alignedId = FaceAligner.align(frame, candidate.landmarks, 112)
+                            val similarity = try {
+                                val id = engine.createIdentity(alignedId)
+                                cosine(targetId, id)
+                            } finally { alignedId.recycle() }
+                            val geometry = geom(previous, candidate, frame.width, frame.height)
+                            // Conservative gate: do not swap an uncertain or different person.
+                            if (similarity >= 0.35f && geometry < 0.62f) {
+                                previous = candidate
+                                onProgress("Processing ${(i + 1) * 100 / frameCount}% — frame ${i + 1}/$frameCount (swapping face)")
+                                val aligned = FaceAligner.align(frame, candidate.landmarks, 128)
+                                val swapped = try { engine.swapAligned(aligned, sourceId) }
+                                    finally { aligned.recycle() }
+                                merged = try { FaceCompositor.composite(frame, candidate.landmarks, swapped) }
+                                    finally { swapped.recycle() }
+                                frameOut = merged!!
+                            }
                         }
                     }
                     if (frameOut.width != w || frameOut.height != h) {
                         resized = Bitmap.createScaledBitmap(frameOut, w, h, true)
                         frameOut = resized!!
                     }
+                    onProgress("Processing ${(i + 1) * 100 / frameCount}% — frame ${i + 1}/$frameCount (encoding)")
                     enc.push(toNv12(frameOut), pts)
                 } finally {
                     resized?.recycle(); merged?.recycle(); frame.recycle()
                 }
-                if (i % FPS == 0) onProgress("Processing " + (i / FPS) + "s of " +
-                    (duration / 1000) + "s — frame " + (i + 1) + "/" + frameCount)
             }
+
+            onProgress("Stage 5/6: finalizing video encoder…")
             enc.finish()
             if (audioIndex >= 0) {
+                onProgress("Stage 6/6: preserving original audio…")
                 extractor.selectTrack(audioIndex)
                 copyAudio(extractor, muxer, enc.audioTrack, enc.started)
             }
             enc.release()
             muxer = null
-            onProgress("Export complete: " + outputFile.absolutePath)
+            require(outputFile.isFile && outputFile.length() > 1024L) {
+                "Encoder finished but the MP4 output is missing or empty"
+            }
+            onProgress("Export complete: ${outputFile.length() / (1024 * 1024)} MB MP4 ready for Gallery")
         } finally {
             runCatching { codec?.stop() }; runCatching { codec?.release() }
             runCatching { muxer?.release() }; runCatching { extractor?.release() }
@@ -151,20 +167,33 @@ class VideoSwapExporter(
         var started = false; private set
         private var eos = false
         fun push(data: ByteArray, pts: Long) {
+            val deadline = SystemClock.elapsedRealtime() + 30_000L
             var index = codec.dequeueInputBuffer(10_000)
-            while (index < 0) { drain(false); index = codec.dequeueInputBuffer(10_000) }
+            while (index < 0) {
+                drain(false)
+                check(SystemClock.elapsedRealtime() < deadline) { "Video encoder stopped accepting frames (30-second timeout)" }
+                index = codec.dequeueInputBuffer(10_000)
+            }
             val input = codec.getInputBuffer(index) ?: error("Encoder input unavailable")
             input.clear()
-            require(data.size <= input.capacity()) { "Encoder input buffer too small" }
+            require(data.size <= input.capacity()) { "Encoder input buffer too small for this video resolution" }
             input.put(data)
             codec.queueInputBuffer(index, 0, data.size, pts, 0)
             drain(false)
         }
         fun finish() {
+            val deadline = SystemClock.elapsedRealtime() + 30_000L
             var index = codec.dequeueInputBuffer(10_000)
-            while (index < 0) { drain(false); index = codec.dequeueInputBuffer(10_000) }
+            while (index < 0) {
+                drain(false)
+                check(SystemClock.elapsedRealtime() < deadline) { "Video encoder did not accept end-of-stream (30-second timeout)" }
+                index = codec.dequeueInputBuffer(10_000)
+            }
             codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-            while (!eos) drain(true)
+            while (!eos) {
+                drain(true)
+                check(SystemClock.elapsedRealtime() < deadline) { "Video encoder did not finish the MP4 (30-second timeout)" }
+            }
         }
         private fun drain(wait: Boolean) {
             when (val index = codec.dequeueOutputBuffer(info, if (wait) 10_000 else 0)) {
@@ -178,7 +207,7 @@ class VideoSwapExporter(
                 else -> if (index >= 0) {
                     val output = codec.getOutputBuffer(index)
                     if (info.size > 0 && output != null) {
-                        check(started)
+                        check(started) { "Encoder produced data before output format was ready" }
                         output.position(info.offset); output.limit(info.offset + info.size)
                         muxer.writeSampleData(videoTrack, output, info)
                     }
@@ -187,12 +216,12 @@ class VideoSwapExporter(
                 }
             }
         }
-        fun release() { check(started); muxer.stop(); muxer.release() }
+        fun release() { check(started) { "Encoder never produced an output format" }; muxer.stop(); muxer.release() }
     }
 
     private fun copyAudio(extractor: MediaExtractor, muxer: MediaMuxer, track: Int, started: Boolean) {
         if (track < 0 || !started) return
-        val buffer = ByteBuffer.allocate(1024 * 1024)
+        val buffer = ByteBuffer.allocate(4 * 1024 * 1024)
         val info = MediaCodec.BufferInfo()
         while (true) {
             buffer.clear()
