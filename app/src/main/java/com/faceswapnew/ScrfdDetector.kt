@@ -10,7 +10,10 @@ import java.nio.FloatBuffer
 import kotlin.math.max
 import kotlin.math.min
 
-data class ScrfdFace(val left: Float, val top: Float, val right: Float, val bottom: Float, val score: Float)
+data class ScrfdFace(
+    val left: Float, val top: Float, val right: Float, val bottom: Float, val score: Float,
+    val landmarks: List<Pair<Float, Float>> = emptyList()
+)
 
 class ScrfdDetector(private val env: OrtEnvironment, modelPath: String) : AutoCloseable {
     private val session: OrtSession = env.createSession(modelPath, OrtSession.SessionOptions())
@@ -75,10 +78,13 @@ class ScrfdDetector(private val env: OrtEnvironment, modelPath: String) : AutoCl
                     val count = grid * grid * 2
                     val scoreSpec = specs.firstOrNull { it.count == count && it.channels == 1 } ?: continue
                     val boxSpec = specs.firstOrNull { it.count == count && it.channels == 4 } ?: continue
+                    val landmarkSpec = specs.firstOrNull { it.count == count && it.channels == 10 }
                     val scoreTensor = result.get(scoreSpec.name).get() as OnnxTensor
                     val boxTensor = result.get(boxSpec.name).get() as OnnxTensor
+                    val landmarkTensor = landmarkSpec?.let { result.get(it.name).get() as OnnxTensor }
                     val scores = scoreTensor.floatBuffer.duplicate().apply { rewind() }
                     val boxes = boxTensor.floatBuffer.duplicate().apply { rewind() }
+                    val landmarkValues = landmarkTensor?.floatBuffer?.duplicate()?.apply { rewind() }
 
                     for (gy in 0 until grid) {
                         for (gx in 0 until grid) {
@@ -101,7 +107,20 @@ class ScrfdDetector(private val env: OrtEnvironment, modelPath: String) : AutoCl
                                 val t = top.coerceIn(0f, bitmap.height.toFloat())
                                 val r = right.coerceIn(0f, bitmap.width.toFloat())
                                 val b = bottom.coerceIn(0f, bitmap.height.toFloat())
-                                if (r > l && b > t) faces += ScrfdFace(l, t, r, b, score)
+                                if (r > l && b > t) {
+                                    val points = mutableListOf<Pair<Float, Float>>()
+                                    if (landmarkValues != null && i * 10 + 9 < landmarkValues.limit()) {
+                                        for (point in 0 until 5) {
+                                            val px = (cx + landmarkValues.get(i * 10 + point * 2) * stride) / scale
+                                            val py = (cy + landmarkValues.get(i * 10 + point * 2 + 1) * stride) / scale
+                                            if (px.isFinite() && py.isFinite()) {
+                                                points += px.coerceIn(0f, bitmap.width.toFloat()) to
+                                                    py.coerceIn(0f, bitmap.height.toFloat())
+                                            }
+                                        }
+                                    }
+                                    faces += ScrfdFace(l, t, r, b, score, points)
+                                }
                             }
                         }
                     }
