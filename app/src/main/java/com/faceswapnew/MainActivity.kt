@@ -39,6 +39,9 @@ class MainActivity : Activity() {
     private lateinit var detectVideoButton: Button
     private lateinit var copyLogsButton: Button
     private lateinit var trackFaceButton: Button
+    private lateinit var swapPreviewButton: Button
+    private lateinit var swapPreview: ImageView
+    private var sourceFaceDetections: List<ScrfdFace> = emptyList()
     private lateinit var faceChoiceStatus: TextView
     private lateinit var faceChoicesContainer: LinearLayout
     private var selectedFaceIndex: Int = -1
@@ -135,6 +138,21 @@ class MainActivity : Activity() {
             setOnClickListener { trackSelectedPerson() }
         }
         root.addView(trackFaceButton, matchWrap())
+
+        swapPreviewButton = Button(this).apply {
+            text = "Run AI face-swap preview"
+            isEnabled = true
+            setOnClickListener { runSwapPreview() }
+        }
+        root.addView(swapPreviewButton, matchWrap())
+        swapPreview = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF202938.toInt())
+        }
+        root.addView(swapPreview, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 560
+        ).apply { bottomMargin = 16 })
 
         resultStatus = text(
             "Video scanning samples frames locally with SCRFD. Face replacement is not enabled yet.",
@@ -249,6 +267,7 @@ class MainActivity : Activity() {
                 }
                 bitmap.recycle()
                 runOnUiThread {
+                    sourceFaceDetections = faces
                     resultStatus.text = if (faces.isEmpty()) {
                         "SCRFD ran successfully, but no face passed the detection threshold. Try a clear, front-facing photo."
                     } else {
@@ -487,6 +506,81 @@ class MainActivity : Activity() {
                 }
             } finally {
                 retriever.release()
+            }
+        }.start()
+    }
+
+    private fun runSwapPreview() {
+        val sourceFile = File(filesDir, "media/source-face")
+        val videoFile = File(filesDir, "media/target-video")
+        val models = File(filesDir, "models")
+        val recognizerFile = File(models, "recognizer.onnx")
+        val swapperFile = File(models, "swapper.onnx")
+        val emapFile = File(models, "emap.npy")
+        val sourceFace = sourceFaceDetections.firstOrNull()
+        val targetFace = firstFaceDetections.getOrNull(selectedFaceIndex)
+        if (!sourceFile.exists() || !videoFile.exists()) {
+            resultStatus.text = "Choose the source photo and target video first."
+            return
+        }
+        if (sourceFace == null || sourceFace.landmarks.size != 5) {
+            resultStatus.text = "First tap 'Detect faces in source photo'. The source face needs five SCRFD landmarks."
+            return
+        }
+        if (targetFace == null || targetFace.landmarks.size != 5) {
+            resultStatus.text = "Scan the target video and select a face with five SCRFD landmarks first."
+            return
+        }
+        if (!recognizerFile.exists() || !swapperFile.exists() || !emapFile.exists()) {
+            resultStatus.text = "Import ArcFace, INSwapper and emap.npy, then tap 'Inspect imported models'."
+            return
+        }
+        swapPreviewButton.isEnabled = false
+        resultStatus.text = "Running ArcFace identity extraction, emap transform and INSwapper inference on the selected face…"
+        Thread {
+            var sourceBitmap: Bitmap? = null
+            var targetFrame: Bitmap? = null
+            var alignedSource: Bitmap? = null
+            var alignedTarget: Bitmap? = null
+            var output: Bitmap? = null
+            val retriever = MediaMetadataRetriever()
+            try {
+                sourceBitmap = BitmapFactory.decodeFile(sourceFile.absolutePath)
+                    ?: error("Could not decode source photo")
+                retriever.setDataSource(videoFile.absolutePath)
+                targetFrame = retriever.getFrameAtTime(
+                    firstFaceFrameTimeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST
+                ) ?: error("Could not decode the selected target video frame")
+                alignedSource = FaceAligner.align(sourceBitmap, sourceFace.landmarks, 112)
+                alignedTarget = FaceAligner.align(targetFrame, targetFace.landmarks, 128)
+                FaceSwapInference(
+                    OrtEnvironment.getEnvironment(),
+                    recognizerFile.absolutePath,
+                    swapperFile.absolutePath,
+                    emapFile.absolutePath
+                ).use { engine ->
+                    val identity = engine.createIdentity(alignedSource)
+                    output = engine.swapAligned(alignedTarget, identity)
+                }
+                val resultBitmap = output ?: error("INSwapper did not return an output image")
+                runOnUiThread {
+                    swapPreview.setImageBitmap(resultBitmap)
+                    resultStatus.text = "AI inference completed for the selected target face crop. This is a 128x128 face preview only; it has not been blended into the video or exported."
+                    swapPreviewButton.isEnabled = true
+                }
+                output = null // ImageView now owns the preview bitmap.
+            } catch (e: Exception) {
+                runOnUiThread {
+                    resultStatus.text = "AI face-swap preview failed: ${e.message ?: "Unknown error"}"
+                    swapPreviewButton.isEnabled = true
+                }
+            } finally {
+                retriever.release()
+                sourceBitmap?.recycle()
+                targetFrame?.recycle()
+                alignedSource?.recycle()
+                alignedTarget?.recycle()
+                output?.recycle()
             }
         }.start()
     }
