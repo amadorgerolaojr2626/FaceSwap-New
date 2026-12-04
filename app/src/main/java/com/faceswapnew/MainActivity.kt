@@ -66,19 +66,19 @@ class MainActivity : Activity() {
 
         root.addView(Button(this).apply {
             text = "Import SCRFD detector (.onnx)"
-            setOnClickListener { pick(REQUEST_DETECTOR, "application/octet-stream") }
+            setOnClickListener { pick(REQUEST_DETECTOR, "*/*") }
         }, matchWrap())
         root.addView(Button(this).apply {
             text = "Import ArcFace recognizer (.onnx)"
-            setOnClickListener { pick(REQUEST_RECOGNIZER, "application/octet-stream") }
+            setOnClickListener { pick(REQUEST_RECOGNIZER, "*/*") }
         }, matchWrap())
         root.addView(Button(this).apply {
             text = "Import face swapper (.onnx)"
-            setOnClickListener { pick(REQUEST_SWAPPER, "application/octet-stream") }
+            setOnClickListener { pick(REQUEST_SWAPPER, "*/*") }
         }, matchWrap())
         root.addView(Button(this).apply {
             text = "Import emap.npy (if supplied with swapper)"
-            setOnClickListener { pick(REQUEST_EMAP, "application/octet-stream") }
+            setOnClickListener { pick(REQUEST_EMAP, "*/*") }
         }, matchWrap())
 
         inspectButton = Button(this).apply {
@@ -89,7 +89,7 @@ class MainActivity : Activity() {
         root.addView(inspectButton, matchWrap())
 
         resultStatus = text(
-            "No face replacement is enabled yet. This step checks the actual model files and tensor shapes before implementing inference.",
+            "No face replacement is enabled yet. This build stores selected media locally and checks model tensor shapes.",
             13f, 0xFFFFD28A.toInt()
         )
         root.addView(resultStatus, matchWrap())
@@ -126,15 +126,46 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        try {
+            val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            contentResolver.takePersistableUriPermission(uri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+            // Some document providers do not offer persistable grants; copy immediately below instead.
+        }
         when (requestCode) {
-            REQUEST_SOURCE -> sourceStatus.text = "Source face photo: selected"
-            REQUEST_VIDEO -> videoStatus.text = "Target video: selected"
+            REQUEST_SOURCE -> copyMedia(uri, "source-face") { file ->
+                sourceStatus.text = "Source face photo saved locally (${file.length() / 1024} KB)"
+            }
+            REQUEST_VIDEO -> copyMedia(uri, "target-video") { file ->
+                videoStatus.text = "Target video saved locally (${file.length() / (1024 * 1024)} MB)"
+            }
             REQUEST_DETECTOR -> modelUris["detector"] = uri
             REQUEST_RECOGNIZER -> modelUris["recognizer"] = uri
             REQUEST_SWAPPER -> modelUris["swapper"] = uri
             REQUEST_EMAP -> emapUri = uri
         }
         refreshModelState()
+    }
+
+    private fun copyMedia(uri: Uri, name: String, onSaved: (File) -> Unit) {
+        resultStatus.text = "Copying selected media into private app storage…"
+        Thread {
+            try {
+                val directory = File(filesDir, "media").apply { mkdirs() }
+                val file = File(directory, name)
+                contentResolver.openInputStream(uri).use { input ->
+                    requireNotNull(input) { "Cannot open selected media" }
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+                require(file.length() > 0L) { "Selected file is empty" }
+                runOnUiThread {
+                    onSaved(file)
+                    resultStatus.text = "Media is stored locally and ready for the processing pipeline."
+                }
+            } catch (e: Exception) {
+                runOnUiThread { resultStatus.text = "Could not save media: ${e.message ?: "Unknown error"}" }
+            }
+        }.start()
     }
 
     private fun inspectModels() {
@@ -154,12 +185,15 @@ class MainActivity : Activity() {
                     }
                     require(modelFile.length() > 0L) { "$label is empty" }
                     val session = env.createSession(modelFile.absolutePath, OrtSession.SessionOptions())
-                    report.append("\n\n$label\n")
-                    report.append("Inputs:\n")
-                    session.inputInfo.forEach { (name, info) -> report.append("$name: ${info.info}\n") }
-                    report.append("Outputs:\n")
-                    session.outputInfo.forEach { (name, info) -> report.append("$name: ${info.info}\n") }
-                    session.close()
+                    try {
+                        report.append("\n\n$label (${modelFile.length() / (1024 * 1024)} MB)\n")
+                        report.append("Inputs:\n")
+                        session.inputInfo.forEach { (name, info) -> report.append("$name: ${info.info}\n") }
+                        report.append("Outputs:\n")
+                        session.outputInfo.forEach { (name, info) -> report.append("$name: ${info.info}\n") }
+                    } finally {
+                        session.close()
+                    }
                 }
                 emapUri?.let { uri ->
                     val emapFile = File(directory, "emap.npy")
@@ -175,7 +209,7 @@ class MainActivity : Activity() {
                     report.append("\n\nemap.npy copied; NumPy signature is valid. Shape and numeric compatibility still need checking.")
                 }
                 runOnUiThread {
-                    resultStatus.text = "Model files imported successfully. ONNX metadata follows:$report\n\nThis is a compatibility inspection only; it does not perform face swapping."
+                    resultStatus.text = "Model files imported. Copy this report back so the correct inference pipeline can be implemented:\n$report\n\nMetadata inspection only; face swapping is not enabled yet."
                     inspectButton.isEnabled = true
                 }
             } catch (e: Exception) {
