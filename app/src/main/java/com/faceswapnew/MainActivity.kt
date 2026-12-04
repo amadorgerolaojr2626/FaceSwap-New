@@ -38,10 +38,13 @@ class MainActivity : Activity() {
     private lateinit var detectButton: Button
     private lateinit var detectVideoButton: Button
     private lateinit var copyLogsButton: Button
+    private lateinit var trackFaceButton: Button
     private lateinit var faceChoiceStatus: TextView
     private lateinit var faceChoicesContainer: LinearLayout
     private var selectedFaceIndex: Int = -1
     private val faceChoiceBitmaps = mutableListOf<Bitmap>()
+    private var firstFaceDetections: List<ScrfdFace> = emptyList()
+    private var firstFaceFrameTimeMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,6 +129,12 @@ class MainActivity : Activity() {
         }
         faceScroll.addView(faceChoicesContainer)
         root.addView(faceScroll, matchWrap())
+        trackFaceButton = Button(this).apply {
+            text = "Track selected person through video"
+            isEnabled = false
+            setOnClickListener { trackSelectedPerson() }
+        }
+        root.addView(trackFaceButton, matchWrap())
 
         resultStatus = text(
             "Video scanning samples frames locally with SCRFD. Face replacement is not enabled yet.",
@@ -273,6 +282,8 @@ class MainActivity : Activity() {
         }
         detectVideoButton.isEnabled = false
         selectedFaceIndex = -1
+        firstFaceDetections = emptyList()
+        trackFaceButton.isEnabled = false
         faceChoiceStatus.text = "Scanning…"
         faceChoicesContainer.removeAllViews()
         faceChoiceBitmaps.forEach { if (!it.isRecycled) it.recycle() }
@@ -285,6 +296,8 @@ class MainActivity : Activity() {
             var totalFaces = 0
             val samples = mutableListOf<String>()
             val firstFaceCrops = mutableListOf<Bitmap>()
+            var firstFrameFaces: List<ScrfdFace> = emptyList()
+            var firstFrameTimeMs = 0L
             try {
                 retriever.setDataSource(videoFile.absolutePath)
                 val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
@@ -304,6 +317,8 @@ class MainActivity : Activity() {
                                     totalFaces += faces.size
                                     samples += "At ${timeMs / 1000}s: ${faces.size} face(s)"
                                     if (firstFaceCrops.isEmpty()) {
+                                        firstFrameFaces = faces
+                                        firstFrameTimeMs = timeMs
                                         faces.take(12).forEach { face ->
                                             val left = face.left.toInt().coerceIn(0, frame.width - 1)
                                             val top = face.top.toInt().coerceIn(0, frame.height - 1)
@@ -333,6 +348,8 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread {
                     faceChoiceBitmaps.addAll(firstFaceCrops)
+                    firstFaceDetections = firstFrameFaces
+                    firstFaceFrameTimeMs = firstFrameTimeMs
                     faceChoicesContainer.removeAllViews()
                     faceChoiceBitmaps.forEachIndexed { index, bitmap ->
                         val item = LinearLayout(this).apply {
@@ -360,6 +377,7 @@ class MainActivity : Activity() {
                                 )
                             }
                             faceChoiceStatus.text = "Selected target: Face ${index + 1}"
+                            trackFaceButton.isEnabled = true
                             resultStatus.text = "Target Face ${index + 1} selected from the first detected video frame. Tracking this same person across the video is the next processing step."
                         }
                         faceChoicesContainer.addView(item, LinearLayout.LayoutParams(
@@ -393,6 +411,109 @@ class MainActivity : Activity() {
                 retriever.release()
             }
         }.start()
+    }
+
+
+    /**
+     * Tracks the selected face from the first face-containing sample through later
+     * video samples using bounding-box overlap, center displacement and scale change.
+     * This is a lightweight geometric tracker; ArcFace identity matching is a later stage.
+     */
+    private fun trackSelectedPerson() {
+        val videoFile = File(filesDir, "media/target-video")
+        val modelFile = File(filesDir, "models/detector.onnx")
+        val seed = firstFaceDetections.getOrNull(selectedFaceIndex)
+        if (!videoFile.exists() || !modelFile.exists() || seed == null) {
+            resultStatus.text = "Scan the video and select a face before tracking."
+            return
+        }
+        trackFaceButton.isEnabled = false
+        resultStatus.text = "Tracking selected person across video samples…"
+        Thread {
+            val retriever = MediaMetadataRetriever()
+            val log = mutableListOf<String>()
+            var sampled = 0
+            var matched = 0
+            var missed = 0
+            var lastFace = seed
+            try {
+                retriever.setDataSource(videoFile.absolutePath)
+                val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: throw IllegalArgumentException("Could not read video duration")
+                val detector = ScrfdDetector(OrtEnvironment.getEnvironment(), modelFile.absolutePath)
+                try {
+                    var timeMs = firstFaceFrameTimeMs + 1000L
+                    while (timeMs < durationMs && sampled < 600) {
+                        val frame = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                        if (frame != null) {
+                            try {
+                                sampled++
+                                val faces = detector.detect(frame)
+                                val candidate = faces.minByOrNull { trackingCost(lastFace, it, frame.width, frame.height) }
+                                if (candidate != null &&
+                                    trackingCost(lastFace, candidate, frame.width, frame.height) < 0.62f
+                                ) {
+                                    lastFace = candidate
+                                    matched++
+                                    log += "${timeMs / 1000}s: tracked (confidence ${"%.2f".format(candidate.score)})"
+                                } else {
+                                    missed++
+                                    log += "${timeMs / 1000}s: target not confidently matched"
+                                }
+                            } finally {
+                                frame.recycle()
+                            }
+                        }
+                        timeMs += 1000L
+                    }
+                } finally {
+                    detector.close()
+                }
+                runOnUiThread {
+                    resultStatus.text = "Tracking scan finished for Face ${selectedFaceIndex + 1}. Samples checked: $sampled; matched: $matched; missed: $missed.\n" +
+                        log.take(80).joinToString("\n") +
+                        "\n\nThis is geometric tracking only. It does not perform face replacement; ArcFace identity matching and the INSwapper inference pipeline are still required."
+                    faceChoiceStatus.text = "Selected Face ${selectedFaceIndex + 1} — tracking pass complete"
+                    trackFaceButton.isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    resultStatus.text = "Face tracking failed: ${e.message ?: "Unknown error"}"
+                    trackFaceButton.isEnabled = true
+                }
+            } finally {
+                retriever.release()
+            }
+        }.start()
+    }
+
+    private fun trackingCost(previous: ScrfdFace, current: ScrfdFace, width: Int, height: Int): Float {
+        val previousCx = (previous.left + previous.right) / 2f
+        val previousCy = (previous.top + previous.bottom) / 2f
+        val currentCx = (current.left + current.right) / 2f
+        val currentCy = (current.top + current.bottom) / 2f
+        val diagonal = kotlin.math.sqrt((width * width + height * height).toFloat()).coerceAtLeast(1f)
+        val centerDistance = kotlin.math.sqrt(
+            (previousCx - currentCx) * (previousCx - currentCx) +
+                (previousCy - currentCy) * (previousCy - currentCy)
+        ) / diagonal
+        val previousArea = ((previous.right - previous.left) * (previous.bottom - previous.top)).coerceAtLeast(1f)
+        val currentArea = ((current.right - current.left) * (current.bottom - current.top)).coerceAtLeast(1f)
+        val scaleChange = kotlin.math.abs(kotlin.math.ln(currentArea / previousArea))
+        val overlap = trackingIou(previous, current)
+        return centerDistance * 1.8f + scaleChange * 0.12f + (1f - overlap) * 0.35f
+    }
+
+    private fun trackingIou(a: ScrfdFace, b: ScrfdFace): Float {
+        val left = maxOf(a.left, b.left)
+        val top = maxOf(a.top, b.top)
+        val right = minOf(a.right, b.right)
+        val bottom = minOf(a.bottom, b.bottom)
+        val intersection = (right - left).coerceAtLeast(0f) * (bottom - top).coerceAtLeast(0f)
+        val areaA = (a.right - a.left).coerceAtLeast(0f) * (a.bottom - a.top).coerceAtLeast(0f)
+        val areaB = (b.right - b.left).coerceAtLeast(0f) * (b.bottom - b.top).coerceAtLeast(0f)
+        val union = areaA + areaB - intersection
+        return if (union <= 0f) 0f else intersection / union
     }
 
     private fun inspectModels() {
