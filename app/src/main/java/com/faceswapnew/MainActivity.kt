@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -29,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var resultStatus: TextView
     private lateinit var inspectButton: Button
     private lateinit var detectButton: Button
+    private lateinit var detectVideoButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,8 +99,15 @@ class MainActivity : Activity() {
         }
         root.addView(detectButton, matchWrap())
 
+        detectVideoButton = Button(this).apply {
+            text = "Scan faces in target video"
+            isEnabled = false
+            setOnClickListener { detectVideoFaces() }
+        }
+        root.addView(detectVideoButton, matchWrap())
+
         resultStatus = text(
-            "No face replacement is enabled yet. This build stores selected media locally and checks model tensor shapes.",
+            "Video scanning samples frames locally with SCRFD. Face replacement is not enabled yet.",
             13f, 0xFFFFD28A.toInt()
         )
         root.addView(resultStatus, matchWrap())
@@ -147,6 +156,7 @@ class MainActivity : Activity() {
             }
             REQUEST_VIDEO -> copyMedia(uri, "target-video") { file ->
                 videoStatus.text = "Target video saved locally (${file.length() / (1024 * 1024)} MB)"
+                detectVideoButton.isEnabled = File(filesDir, "models/detector.onnx").exists()
             }
             REQUEST_DETECTOR -> modelUris["detector"] = uri
             REQUEST_RECOGNIZER -> modelUris["recognizer"] = uri
@@ -216,6 +226,75 @@ class MainActivity : Activity() {
         }.start()
     }
 
+
+    // Samples the target video at one-second intervals and runs SCRFD on each frame.
+    // This is frame detection only; temporal face tracking is a later stage.
+    private fun detectVideoFaces() {
+        val videoFile = File(filesDir, "media/target-video")
+        val modelFile = File(filesDir, "models/detector.onnx")
+        if (!videoFile.exists() || !modelFile.exists()) {
+            resultStatus.text = "Choose a target video and import the SCRFD detector first."
+            return
+        }
+        detectVideoButton.isEnabled = false
+        resultStatus.text = "Scanning target video frames with SCRFD…"
+        Thread {
+            val retriever = MediaMetadataRetriever()
+            var scanned = 0
+            var framesWithFaces = 0
+            var totalFaces = 0
+            val samples = mutableListOf<String>()
+            try {
+                retriever.setDataSource(videoFile.absolutePath)
+                val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: throw IllegalArgumentException("Could not read video duration")
+                require(durationMs > 0L) { "Video duration is zero" }
+                val detector = ScrfdDetector(OrtEnvironment.getEnvironment(), modelFile.absolutePath)
+                try {
+                    var timeMs = 0L
+                    while (timeMs < durationMs && scanned < 60) {
+                        val frame = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                        if (frame != null) {
+                            try {
+                                val faces = detector.detect(frame)
+                                scanned++
+                                if (faces.isNotEmpty()) {
+                                    framesWithFaces++
+                                    totalFaces += faces.size
+                                    samples += "At ${timeMs / 1000}s: ${faces.size} face(s)"
+                                }
+                            } finally {
+                                frame.recycle()
+                            }
+                        }
+                        timeMs += 1000L
+                    }
+                } finally {
+                    detector.close()
+                }
+                runOnUiThread {
+                    resultStatus.text = if (scanned == 0) {
+                        "No video frames could be decoded."
+                    } else if (totalFaces == 0) {
+                        "Scanned $scanned video frames; SCRFD found no faces. Tracking and swapping are not implemented yet."
+                    } else {
+                        "Video scan complete. Frames scanned: $scanned (maximum 60). Frames containing faces: $framesWithFaces. Total detections: $totalFaces.\n" +
+                            samples.take(12).joinToString("\n") +
+                            "\n\nThis is frame-by-frame detection only. Face tracking and face replacement are still next."
+                    }
+                    detectVideoButton.isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    resultStatus.text = "Video face scan failed: ${e.message ?: "Unknown error"}"
+                    detectVideoButton.isEnabled = true
+                }
+            } finally {
+                retriever.release()
+            }
+        }.start()
+    }
+
     private fun inspectModels() {
         inspectButton.isEnabled = false
         resultStatus.text = "Copying model files and inspecting ONNX inputs/outputs…"
@@ -263,6 +342,7 @@ class MainActivity : Activity() {
                     resultStatus.text = "Model files imported. Copy this report back so the correct inference pipeline can be implemented:\n$report\n\nMetadata inspection only; face swapping is not enabled yet."
                     inspectButton.isEnabled = true
                     detectButton.isEnabled = File(filesDir, "models/detector.onnx").exists() && File(filesDir, "media/source-face").exists()
+                    detectVideoButton.isEnabled = File(filesDir, "models/detector.onnx").exists() && File(filesDir, "media/target-video").exists()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
