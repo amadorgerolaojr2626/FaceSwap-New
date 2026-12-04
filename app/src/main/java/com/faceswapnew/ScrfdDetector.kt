@@ -1,6 +1,8 @@
 package com.faceswapnew
 
 import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.NodeInfo
+import ai.onnxruntime.TensorInfo
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
@@ -43,8 +45,8 @@ class ScrfdDetector(private val env: OrtEnvironment, modelPath: String) : AutoCl
                 val faces = mutableListOf<ScrfdFace>()
                 for (stride in intArrayOf(8, 16, 32)) {
                     val count = (inputSize / stride) * (inputSize / stride) * 2
-                    val scoreName = outputs.entries.firstOrNull { shape(it.value.info) == longArrayOf(count.toLong(), 1) }?.key ?: continue
-                    val boxName = outputs.entries.firstOrNull { shape(it.value.info) == longArrayOf(count.toLong(), 4) }?.key ?: continue
+                    val scoreName = outputs.entries.firstOrNull { shape(it.value) == longArrayOf(count.toLong(), 1) }?.key ?: continue
+                    val boxName = outputs.entries.firstOrNull { shape(it.value) == longArrayOf(count.toLong(), 4) }?.key ?: continue
                     val scoreTensor = result.get(scoreName).get() as OnnxTensor
                     val boxTensor = result.get(boxName).get() as OnnxTensor
                     val scores = scoreTensor.floatBuffer
@@ -81,8 +83,8 @@ class ScrfdDetector(private val env: OrtEnvironment, modelPath: String) : AutoCl
         }
     }
 
-    private fun shape(info: ai.onnxruntime.ValueInfo): LongArray? =
-        (info.info as? ai.onnxruntime.TensorInfo)?.shape
+    private fun shape(node: NodeInfo): LongArray? =
+        (node.info as? TensorInfo)?.shape
 
     private fun nms(input: List<ScrfdFace>): List<ScrfdFace> {
         val sorted = input.sortedByDescending { it.score }
