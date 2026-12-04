@@ -5,6 +5,8 @@ import ai.onnxruntime.OrtSession
 import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -14,6 +16,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import java.io.File
 
 class MainActivity : Activity() {
@@ -31,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var inspectButton: Button
     private lateinit var detectButton: Button
     private lateinit var detectVideoButton: Button
+    private lateinit var copyLogsButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +115,20 @@ class MainActivity : Activity() {
             13f, 0xFFFFD28A.toInt()
         )
         root.addView(resultStatus, matchWrap())
+        copyLogsButton = Button(this).apply {
+            text = "Copy logs"
+            setOnClickListener {
+                val logs = resultStatus.text?.toString().orEmpty()
+                if (logs.isBlank()) {
+                    Toast.makeText(this@MainActivity, "No logs to copy yet", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("FaceSwap logs", logs))
+                    Toast.makeText(this@MainActivity, "Logs copied to clipboard", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        root.addView(copyLogsButton, matchWrap())
         root.addView(text("Media and model files are processed locally on this device.", 12f, 0xFF8E9AAF.toInt()), matchWrap())
 
         val scroll = ScrollView(this).apply { addView(root) }
