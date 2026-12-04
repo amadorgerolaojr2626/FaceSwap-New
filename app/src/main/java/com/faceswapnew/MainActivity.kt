@@ -6,6 +6,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
+import android.graphics.BitmapFactory
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -27,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var modelStatus: TextView
     private lateinit var resultStatus: TextView
     private lateinit var inspectButton: Button
+    private lateinit var detectButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +89,13 @@ class MainActivity : Activity() {
             setOnClickListener { inspectModels() }
         }
         root.addView(inspectButton, matchWrap())
+
+        detectButton = Button(this).apply {
+            text = "Detect faces in source photo"
+            isEnabled = false
+            setOnClickListener { detectSourceFaces() }
+        }
+        root.addView(detectButton, matchWrap())
 
         resultStatus = text(
             "No face replacement is enabled yet. This build stores selected media locally and checks model tensor shapes.",
@@ -168,6 +177,45 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun detectSourceFaces() {
+        val imageFile = File(filesDir, "media/source-face")
+        val modelFile = File(filesDir, "models/detector.onnx")
+        if (!imageFile.exists() || !modelFile.exists()) {
+            resultStatus.text = "Select a source face photo and import SCRFD, then inspect models first."
+            return
+        }
+        detectButton.isEnabled = false
+        resultStatus.text = "Running SCRFD face detection locally…"
+        Thread {
+            try {
+                val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath)
+                    ?: throw IllegalArgumentException("Could not decode the selected source photo")
+                val faces = ScrfdDetector(OrtEnvironment.getEnvironment(), modelFile.absolutePath).use {
+                    it.detect(bitmap)
+                }
+                bitmap.recycle()
+                runOnUiThread {
+                    resultStatus.text = if (faces.isEmpty()) {
+                        "SCRFD ran successfully, but no face passed the detection threshold. Try a clear, front-facing photo."
+                    } else {
+                        "SCRFD detected ${faces.size} face(s) in the source photo.\n" +
+                            faces.take(5).mapIndexed { index, face ->
+                                "Face ${index + 1}: confidence ${"%.2f".format(face.score)}; " +
+                                    "box [${face.left.toInt()}, ${face.top.toInt()}, ${face.right.toInt()}, ${face.bottom.toInt()}]"
+                            }.joinToString("\n") +
+                            "\n\nFace detection is now running. Face alignment, ArcFace embedding, and swapping are still next."
+                    }
+                    detectButton.isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    resultStatus.text = "SCRFD detection failed: ${e.message ?: "Unknown error"}"
+                    detectButton.isEnabled = true
+                }
+            }
+        }.start()
+    }
+
     private fun inspectModels() {
         inspectButton.isEnabled = false
         resultStatus.text = "Copying model files and inspecting ONNX inputs/outputs…"
@@ -214,6 +262,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     resultStatus.text = "Model files imported. Copy this report back so the correct inference pipeline can be implemented:\n$report\n\nMetadata inspection only; face swapping is not enabled yet."
                     inspectButton.isEnabled = true
+                    detectButton.isEnabled = File(filesDir, "models/detector.onnx").exists() && File(filesDir, "media/source-face").exists()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
