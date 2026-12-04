@@ -423,7 +423,11 @@ class MainActivity : Activity() {
         val videoFile = File(filesDir, "media/target-video")
         val modelFile = File(filesDir, "models/detector.onnx")
         val seed = firstFaceDetections.getOrNull(selectedFaceIndex)
-        if (!videoFile.exists() || !modelFile.exists() || seed == null) {
+        if (!videoFile.exists() || !modelFile.exists()) {
+            resultStatus.text = "Scan the video and select a face before tracking."
+            return
+        }
+        val seedFace = seed ?: run {
             resultStatus.text = "Scan the video and select a face before tracking."
             return
         }
@@ -435,7 +439,7 @@ class MainActivity : Activity() {
             var sampled = 0
             var matched = 0
             var missed = 0
-            var lastFace = seed
+            var lastFace: ScrfdFace = seedFace
             try {
                 retriever.setDataSource(videoFile.absolutePath)
                 val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
