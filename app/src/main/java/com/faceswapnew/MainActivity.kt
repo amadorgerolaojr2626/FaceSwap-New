@@ -191,6 +191,9 @@ class MainActivity : Activity() {
                         session.inputInfo.forEach { (name, info) -> report.append("$name: ${info.info}\n") }
                         report.append("Outputs:\n")
                         session.outputInfo.forEach { (name, info) -> report.append("$name: ${info.info}\n") }
+                        if (key == "detector") {
+                            report.append(ScrfdModelContract.inspect(session.inputInfo, session.outputInfo))
+                        }
                     } finally {
                         session.close()
                     }
