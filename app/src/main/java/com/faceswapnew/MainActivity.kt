@@ -545,22 +545,26 @@ class MainActivity : Activity() {
             var output: Bitmap? = null
             val retriever = MediaMetadataRetriever()
             try {
-                sourceBitmap = BitmapFactory.decodeFile(sourceFile.absolutePath)
+                val decodedSource = BitmapFactory.decodeFile(sourceFile.absolutePath)
                     ?: error("Could not decode source photo")
+                sourceBitmap = decodedSource
                 retriever.setDataSource(videoFile.absolutePath)
-                targetFrame = retriever.getFrameAtTime(
+                val decodedTarget = retriever.getFrameAtTime(
                     firstFaceFrameTimeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST
                 ) ?: error("Could not decode the selected target video frame")
-                alignedSource = FaceAligner.align(sourceBitmap, sourceFace.landmarks, 112)
-                alignedTarget = FaceAligner.align(targetFrame, targetFace.landmarks, 128)
+                targetFrame = decodedTarget
+                val sourceAligned = FaceAligner.align(decodedSource, sourceFace.landmarks, 112)
+                alignedSource = sourceAligned
+                val targetAligned = FaceAligner.align(decodedTarget, targetFace.landmarks, 128)
+                alignedTarget = targetAligned
                 FaceSwapInference(
                     OrtEnvironment.getEnvironment(),
                     recognizerFile.absolutePath,
                     swapperFile.absolutePath,
                     emapFile.absolutePath
                 ).use { engine ->
-                    val identity = engine.createIdentity(alignedSource)
-                    output = engine.swapAligned(alignedTarget, identity)
+                    val identity = engine.createIdentity(sourceAligned)
+                    output = engine.swapAligned(targetAligned, identity)
                 }
                 val resultBitmap = output ?: error("INSwapper did not return an output image")
                 runOnUiThread {
