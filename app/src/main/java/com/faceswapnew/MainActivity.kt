@@ -8,11 +8,14 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -35,6 +38,10 @@ class MainActivity : Activity() {
     private lateinit var detectButton: Button
     private lateinit var detectVideoButton: Button
     private lateinit var copyLogsButton: Button
+    private lateinit var faceChoiceStatus: TextView
+    private lateinit var faceChoicesContainer: LinearLayout
+    private var selectedFaceIndex: Int = -1
+    private val faceChoiceBitmaps = mutableListOf<Bitmap>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,6 +116,16 @@ class MainActivity : Activity() {
             setOnClickListener { detectVideoFaces() }
         }
         root.addView(detectVideoButton, matchWrap())
+
+        faceChoiceStatus = text("Target face: scan the video to choose a person", 14f, 0xFFB8C2D6.toInt())
+        root.addView(faceChoiceStatus, matchWrap())
+        val faceScroll = HorizontalScrollView(this)
+        faceChoicesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        faceScroll.addView(faceChoicesContainer)
+        root.addView(faceScroll, matchWrap())
 
         resultStatus = text(
             "Video scanning samples frames locally with SCRFD. Face replacement is not enabled yet.",
@@ -245,8 +262,8 @@ class MainActivity : Activity() {
     }
 
 
-    // Samples the target video at one-second intervals and runs SCRFD on each frame.
-    // This is frame detection only; temporal face tracking is a later stage.
+    // Samples the target video and builds selectable face thumbnails from the first frame
+    // containing faces. Selection is a UI choice; temporal identity tracking is still required.
     private fun detectVideoFaces() {
         val videoFile = File(filesDir, "media/target-video")
         val modelFile = File(filesDir, "models/detector.onnx")
@@ -255,6 +272,11 @@ class MainActivity : Activity() {
             return
         }
         detectVideoButton.isEnabled = false
+        selectedFaceIndex = -1
+        faceChoiceStatus.text = "Scanning…"
+        faceChoicesContainer.removeAllViews()
+        faceChoiceBitmaps.forEach { if (!it.isRecycled) it.recycle() }
+        faceChoiceBitmaps.clear()
         resultStatus.text = "Scanning target video frames with SCRFD…"
         Thread {
             val retriever = MediaMetadataRetriever()
@@ -262,6 +284,7 @@ class MainActivity : Activity() {
             var framesWithFaces = 0
             var totalFaces = 0
             val samples = mutableListOf<String>()
+            val firstFaceCrops = mutableListOf<Bitmap>()
             try {
                 retriever.setDataSource(videoFile.absolutePath)
                 val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
@@ -280,6 +303,24 @@ class MainActivity : Activity() {
                                     framesWithFaces++
                                     totalFaces += faces.size
                                     samples += "At ${timeMs / 1000}s: ${faces.size} face(s)"
+                                    if (firstFaceCrops.isEmpty()) {
+                                        faces.take(12).forEach { face ->
+                                            val left = face.left.toInt().coerceIn(0, frame.width - 1)
+                                            val top = face.top.toInt().coerceIn(0, frame.height - 1)
+                                            val right = face.right.toInt().coerceIn(left + 1, frame.width)
+                                            val bottom = face.bottom.toInt().coerceIn(top + 1, frame.height)
+                                            val padX = ((right - left) * 0.18f).toInt()
+                                            val padY = ((bottom - top) * 0.18f).toInt()
+                                            val cropLeft = (left - padX).coerceAtLeast(0)
+                                            val cropTop = (top - padY).coerceAtLeast(0)
+                                            val cropRight = (right + padX).coerceAtMost(frame.width)
+                                            val cropBottom = (bottom + padY).coerceAtMost(frame.height)
+                                            firstFaceCrops += Bitmap.createBitmap(
+                                                frame, cropLeft, cropTop,
+                                                cropRight - cropLeft, cropBottom - cropTop
+                                            )
+                                        }
+                                    }
                                 }
                             } finally {
                                 frame.recycle()
@@ -291,20 +332,61 @@ class MainActivity : Activity() {
                     detector.close()
                 }
                 runOnUiThread {
+                    faceChoiceBitmaps.addAll(firstFaceCrops)
+                    faceChoicesContainer.removeAllViews()
+                    faceChoiceBitmaps.forEachIndexed { index, bitmap ->
+                        val item = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER
+                            setPadding(8, 8, 8, 8)
+                            setBackgroundColor(if (index == selectedFaceIndex) 0xFF315B8A.toInt() else 0xFF202938.toInt())
+                        }
+                        val preview = ImageView(this).apply {
+                            setImageBitmap(bitmap)
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                        }
+                        item.addView(preview, LinearLayout.LayoutParams(112, 112))
+                        item.addView(TextView(this).apply {
+                            text = "Face ${index + 1}"
+                            textSize = 14f
+                            setTextColor(0xFFFFFFFF.toInt())
+                            gravity = Gravity.CENTER
+                        }, LinearLayout.LayoutParams(112, ViewGroup.LayoutParams.WRAP_CONTENT))
+                        item.setOnClickListener {
+                            selectedFaceIndex = index
+                            for (i in 0 until faceChoicesContainer.childCount) {
+                                faceChoicesContainer.getChildAt(i).setBackgroundColor(
+                                    if (i == index) 0xFF315B8A.toInt() else 0xFF202938.toInt()
+                                )
+                            }
+                            faceChoiceStatus.text = "Selected target: Face ${index + 1}"
+                            resultStatus.text = "Target Face ${index + 1} selected from the first detected video frame. Tracking this same person across the video is the next processing step."
+                        }
+                        faceChoicesContainer.addView(item, LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { rightMargin = 12 })
+                    }
+                    faceChoiceStatus.text = if (faceChoiceBitmaps.isEmpty()) {
+                        "No selectable faces found. Try another video or a clearer frame."
+                    } else {
+                        "Choose the person to swap: tap a face below"
+                    }
                     resultStatus.text = if (scanned == 0) {
                         "No video frames could be decoded."
                     } else if (totalFaces == 0) {
-                        "Scanned $scanned video frames; SCRFD found no faces. Tracking and swapping are not implemented yet."
+                        "Scanned $scanned video frames; SCRFD found no faces."
                     } else {
                         "Video scan complete. Frames scanned: $scanned (maximum 60). Frames containing faces: $framesWithFaces. Total detections: $totalFaces.\n" +
                             samples.take(12).joinToString("\n") +
-                            "\n\nThis is frame-by-frame detection only. Face tracking and face replacement are still next."
+                            "\n\nChoose a face thumbnail above. Selection is saved for the next tracking/swapping stage; tracking and replacement are not implemented yet."
                     }
                     detectVideoButton.isEnabled = true
                 }
             } catch (e: Exception) {
+                firstFaceCrops.forEach { if (!it.isRecycled) it.recycle() }
                 runOnUiThread {
                     resultStatus.text = "Video face scan failed: ${e.message ?: "Unknown error"}"
+                    faceChoiceStatus.text = "Face selection unavailable until a successful scan."
                     detectVideoButton.isEnabled = true
                 }
             } finally {
