@@ -1,25 +1,33 @@
 # FaceSwap New
 
-A fresh Android project for an on-device video face replacement app.
+A fresh Android project for an on-device video face-replacement app.
 
-## Current status
+## Current build status
 
-This repository is the clean project foundation. The current APK build is only an app shell: it can select a source face image and a target video, but **it does not perform face replacement yet**. Do not treat a successful build as a working face-swap engine.
+Version 0.3.0 adds separate import slots for:
+- SCRFD face detector ONNX
+- ArcFace identity recognizer ONNX
+- ReSwapper / INSwapper-family swapper ONNX
+- Optional `emap.npy` associated with compatible swapper models
 
-## Planned local processing pipeline
+The app copies imported model files into its private on-device storage and displays each ONNX model's input and output tensor metadata. It checks the NumPy file signature for `emap.npy`.
 
-1. Load compatible face detector, landmark and identity-swap ONNX models from device storage.
-2. Detect and align the source identity and target video faces.
-3. Run the swap model per frame and composite the result.
-4. Encode the processed frames to MP4 and preserve the original audio.
-5. Verify the output visually on a real device before calling the app functional.
+**This is still a model-import and compatibility-inspection build, not a working face-swap engine.** Importing models successfully does not prove that their preprocessing, tensor shapes, landmark conventions, identity embedding, or output format are compatible.
 
-All media processing is intended to remain on-device. Model compatibility and model redistribution rights must be checked before bundling any weights.
+## Next engineering stage
+
+1. Verify the imported model metadata against one known compatible detector/recognizer/swapper pipeline.
+2. Implement image preprocessing, face detection, landmark alignment and source identity embedding.
+3. Run swap inference per decoded video frame and composite the face output.
+4. Encode the processed frames to MP4 and preserve original audio.
+5. Test an actual input/output video on a physical Android device before calling the app functional.
+
+All media and model processing is intended to remain on-device. Model redistribution rights must be checked before bundling any model weights.
 
 ## Build
 
-The GitHub Actions workflow `.github/workflows/android.yml` builds a debug APK. After a successful run, download the `FaceSwap-New-debug` artifact from the Actions run.
+The GitHub Actions workflow `.github/workflows/android.yml` builds a debug APK. Download the `FaceSwap-New-debug` artifact from a successful Actions run.
 
 ## Important
 
-A compiled APK is not proof that face swapping works. A working release requires a verified model pipeline and a real input/output video test.
+A successful APK build or ONNX model load is not proof that face swapping works. A working release requires verified model compatibility and a real video output test.
