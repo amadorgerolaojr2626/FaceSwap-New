@@ -5,6 +5,9 @@ import ai.onnxruntime.OrtSession
 import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
@@ -40,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var copyLogsButton: Button
     private lateinit var trackFaceButton: Button
     private lateinit var swapPreviewButton: Button
+    private lateinit var exportVideoButton: Button
     private lateinit var swapPreview: ImageView
     private var sourceFaceDetections: List<ScrfdFace> = emptyList()
     private lateinit var faceChoiceStatus: TextView
@@ -145,6 +149,12 @@ class MainActivity : Activity() {
             setOnClickListener { runSwapPreview() }
         }
         root.addView(swapPreviewButton, matchWrap())
+        exportVideoButton = Button(this).apply {
+            text = "Process full video and export MP4"
+            isEnabled = true
+            setOnClickListener { exportSwappedVideo() }
+        }
+        root.addView(exportVideoButton, matchWrap())
         swapPreview = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -590,6 +600,73 @@ class MainActivity : Activity() {
                 alignedSource?.recycle()
                 alignedTarget?.recycle()
                 output?.recycle()
+            }
+        }.start()
+    }
+
+    private fun exportSwappedVideo() {
+        val sourceFile = File(filesDir, "media/source-face")
+        val videoFile = File(filesDir, "media/target-video")
+        val models = File(filesDir, "models")
+        val sourceFace = sourceFaceDetections.firstOrNull()
+        val targetFace = firstFaceDetections.getOrNull(selectedFaceIndex)
+        val detector = File(models, "detector.onnx")
+        val recognizer = File(models, "recognizer.onnx")
+        val swapper = File(models, "swapper.onnx")
+        val emap = File(models, "emap.npy")
+        if (!sourceFile.exists() || !videoFile.exists() || sourceFace == null ||
+            targetFace == null || sourceFace.landmarks.size != 5 || targetFace.landmarks.size != 5) {
+            resultStatus.text = "Choose source photo, scan the target video, select the target person, and detect the source face first."
+            return
+        }
+        if (!detector.exists() || !recognizer.exists() || !swapper.exists() || !emap.exists()) {
+            resultStatus.text = "Import SCRFD, ArcFace, INSwapper and emap.npy, then inspect the models first."
+            return
+        }
+        exportVideoButton.isEnabled = false
+        resultStatus.text = "Preparing offline video processing…"
+        Thread {
+            var sourceBitmap: Bitmap? = null
+            try {
+                sourceBitmap = BitmapFactory.decodeFile(sourceFile.absolutePath)
+                    ?: error("Cannot decode source photo")
+                val output = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir,
+                    "FaceSwap-" + System.currentTimeMillis() + ".mp4")
+                VideoSwapExporter(
+                    videoFile, output, detector.absolutePath, recognizer.absolutePath,
+                    swapper.absolutePath, emap.absolutePath, sourceBitmap,
+                    sourceFace, targetFace, firstFaceFrameTimeMs
+                ) { message ->
+                    runOnUiThread { resultStatus.text = message }
+                }.run()
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, output.name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/FaceSwapNew")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("Video processed but could not be added to Gallery")
+                contentResolver.openOutputStream(uri).use { stream ->
+                    requireNotNull(stream) { "Cannot open Gallery output" }
+                    output.inputStream().use { input -> input.copyTo(stream) }
+                }
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                output.delete()
+                runOnUiThread {
+                    resultStatus.text = "FULL VIDEO EXPORT COMPLETE. Saved to Movies/FaceSwapNew. Original audio retained when present."
+                    exportVideoButton.isEnabled = true
+                    Toast.makeText(this, "Face-swapped video saved to Gallery", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    resultStatus.text = "Video export failed: " + (e.message ?: "Unknown error")
+                    exportVideoButton.isEnabled = true
+                }
+            } finally {
+                sourceBitmap?.recycle()
             }
         }.start()
     }
