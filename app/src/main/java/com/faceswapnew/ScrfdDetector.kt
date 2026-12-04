@@ -23,6 +23,13 @@ class ScrfdDetector(private val env: OrtEnvironment, modelPath: String) : AutoCl
     private fun outputSpec(name: String, node: NodeInfo): OutputSpec? {
         val shape = (node.info as? TensorInfo)?.shape ?: return null
         if (shape.isEmpty() || shape.any { it <= 0L }) return null
+        // SCRFD exports commonly encode confidence tensors as [1, N]
+        // while box tensors are [1, N, 4]. Treat [1, N] as N one-channel scores.
+        // The previous parser treated N as the channel count and silently discarded
+        // every confidence tensor in this common layout.
+        if (shape.size == 2 && shape[0] == 1L && shape[1] > 0L) {
+            return OutputSpec(name, shape[1].toInt(), 1)
+        }
         val channels = shape.last().toInt()
         if (channels !in intArrayOf(1, 4, 10)) return null
         val elements = shape.fold(1L) { a, b -> a * b }
