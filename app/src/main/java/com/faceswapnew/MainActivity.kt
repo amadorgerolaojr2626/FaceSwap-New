@@ -566,13 +566,18 @@ class MainActivity : Activity() {
                     val identity = engine.createIdentity(sourceAligned)
                     output = engine.swapAligned(targetAligned, identity)
                 }
-                val resultBitmap = output ?: error("INSwapper did not return an output image")
+                val swappedCrop = output ?: error("INSwapper did not return an output image")
+                val compositedFrame = FaceCompositor.composite(
+                    decodedTarget, targetFace.landmarks, swappedCrop
+                )
+                swappedCrop.recycle()
+                output = compositedFrame
                 runOnUiThread {
-                    swapPreview.setImageBitmap(resultBitmap)
-                    resultStatus.text = "AI inference completed for the selected target face crop. This is a 128x128 face preview only; it has not been blended into the video or exported."
+                    swapPreview.setImageBitmap(compositedFrame)
+                    resultStatus.text = "Face swap composited onto the selected video frame. This is a single-frame preview only; full-video tracking, frame processing, audio preservation and export are not yet implemented."
                     swapPreviewButton.isEnabled = true
                 }
-                output = null // ImageView now owns the preview bitmap.
+                output = null // ImageView now owns the composited preview bitmap.
             } catch (e: Exception) {
                 runOnUiThread {
                     resultStatus.text = "AI face-swap preview failed: ${e.message ?: "Unknown error"}"
