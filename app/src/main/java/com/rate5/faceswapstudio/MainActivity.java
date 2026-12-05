@@ -49,11 +49,13 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_INSWAPPER_MODEL = 4205;
     private static final int REQUEST_SAVE_RESULT = 4206;
     private static final int REQUEST_TARGET_VIDEO = 4207;
+    private static final int REQUEST_SAVE_VIDEO = 4208;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
     private Uri targetUri;
     private Uri targetVideoUri;
+    private java.io.File pendingVideoExport;
     private Bitmap sourceBitmap;
     private Bitmap targetBitmap;
     private List<ScrfdOutputDecoder.Detection> sourceFaces = new ArrayList<>();
@@ -70,6 +72,7 @@ public final class MainActivity extends Activity {
     private Button chooseTargetVideoButton;
     private Button analyzeVideoButton;
     private Button processVideoFrameButton;
+    private Button exportVideoButton;
     private Button detectButton;
     private Button chooseSourceFaceButton;
     private Button chooseTargetFaceButton;
@@ -147,6 +150,11 @@ public final class MainActivity extends Activity {
         processVideoFrameButton.setEnabled(false);
         processVideoFrameButton.setOnClickListener(view -> processSelectedVideoFrame());
         root.addView(processVideoFrameButton, matchWrap());
+        exportVideoButton = new Button(this);
+        exportVideoButton.setText("Export 2-second test MP4 (5 fps, silent)");
+        exportVideoButton.setEnabled(false);
+        exportVideoButton.setOnClickListener(view -> exportSelectedVideo());
+        root.addView(exportVideoButton, matchWrap());
 
         root.addView(sectionTitle("3. Install FaceFusion models"));
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
@@ -442,6 +450,83 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void exportSelectedVideo() {
+        if (!consent.isChecked() || targetVideoUri == null || sourceBitmap == null
+                || targetBitmap == null || selectedSourceFace < 0 || selectedTargetFace < 0) {
+            setStatus("Analyze the video and select both faces before exporting.");
+            return;
+        }
+        java.io.File detectorFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
+        java.io.File arcFaceFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
+        java.io.File swapperFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile()) {
+            setStatus("Install all three FaceFusion models before exporting.");
+            return;
+        }
+        final Bitmap source = sourceBitmap;
+        final Bitmap firstFrame = targetBitmap;
+        final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
+        final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
+        final Uri videoUri = targetVideoUri;
+        exportVideoButton.setEnabled(false);
+        processVideoFrameButton.setEnabled(false);
+        setStatus("Swapping sampled video frames and encoding a 2-second H.264 MP4 locally…");
+        modelExecutor.execute(() -> {
+            java.io.File output = new java.io.File(getCacheDir(), "faceswap-test-export.mp4");
+            try {
+                int count = com.rate5.faceswapstudio.facefusion.VideoMp4Exporter
+                        .exportTwoSecondSilentTest(getApplicationContext(), videoUri, output,
+                                detectorFile, arcFaceFile, swapperFile,
+                                source, sourceFace, firstFrame, targetFace, 0.5f, 12);
+                if (!output.isFile() || output.length() <= 0 || count <= 0) {
+                    throw new IllegalStateException("The encoder did not create a playable MP4.");
+                }
+                runOnUiThread(() -> {
+                    pendingVideoExport = output;
+                    setStatus("MP4 encoding completed (" + count + " frames). Choose where to save the silent 2-second test video.");
+                    appendLog("H.264 MP4 test encoded locally: " + count
+                            + " frames at 5 fps. Original audio is not included in this test export.");
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("video/mp4");
+                    intent.putExtra(Intent.EXTRA_TITLE, "FaceSwapStudio-test.mp4");
+                    startActivityForResult(intent, REQUEST_SAVE_VIDEO);
+                    updateControls();
+                });
+            } catch (Exception error) {
+                appendLog("MP4 export FAILED: " + describeError(error));
+                runOnUiThread(() -> {
+                    setStatus("MP4 export failed: " + error.getClass().getSimpleName()
+                            + ": " + error.getMessage());
+                    updateControls();
+                });
+            }
+        });
+    }
+
+    private void saveVideoToUri(Uri uri) {
+        if (pendingVideoExport == null || !pendingVideoExport.isFile() || uri == null) {
+            setStatus("No completed MP4 is waiting to be saved.");
+            return;
+        }
+        try (java.io.InputStream input = new java.io.FileInputStream(pendingVideoExport);
+             java.io.OutputStream output = getContentResolver().openOutputStream(uri)) {
+            if (output == null) throw new IllegalStateException("Could not open the selected destination.");
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            output.flush();
+            setStatus("Test MP4 saved. It is silent and contains only the first 2 seconds at 5 fps.");
+            appendLog("Saved exported MP4 to the selected document location.");
+        } catch (Exception error) {
+            setStatus("Could not save MP4: " + error.getMessage());
+            appendLog("Saving MP4 failed: " + describeError(error));
+        }
     }
 
     private void detectFaces() {
@@ -817,6 +902,17 @@ public final class MainActivity extends Activity {
                     && targetBitmap != null && selectedSourceFace >= 0
                     && selectedTargetFace >= 0 && videoDetector.isFile()
                     && videoArc.isFile() && videoSwapper.isFile());
+        }
+        if (exportVideoButton != null) {
+            java.io.File videoArcForExport = ModelAssetStore.getInstalledFile(
+                    getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
+            java.io.File videoSwapperForExport = ModelAssetStore.getInstalledFile(
+                    getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+            exportVideoButton.setEnabled(allowed && targetVideoUri != null
+                    && sourceBitmap != null && targetBitmap != null
+                    && selectedSourceFace >= 0 && selectedTargetFace >= 0
+                    && videoDetector.isFile() && videoArcForExport.isFile()
+                    && videoSwapperForExport.isFile());
         }
         java.io.File detector = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.SCRFD);
