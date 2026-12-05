@@ -1,30 +1,34 @@
-# FaceSwap-New
+# FaceSwap Studio
 
-Fresh Android app project based on the upstream FaceFusion source.
+Android-first, offline-by-default face-swap app foundation using the **same FaceFusion engine/model family**, not a replacement model.
 
-## Engine source
+## Fixed engine reference
 
-The upstream FaceFusion source is pinned as a Git submodule at `FaceFusion/`, version 3.9.2, commit `decc6c9d8f8e014878624452c6e8fe208726b4ec`.
+- Upstream: [FaceFusion](https://github.com/facefusion/facefusion)
+- Version: **3.9.2**
+- Pinned source commit: `decc6c9d8f8e014878624452c6e8fe208726b4ec`
+- Intended swapper: **`inswapper_128_fp16`**
+- Android inference runtime: ONNX Runtime Android (CPU-first)
 
-Clone with submodules enabled:
+The FaceFusion source is retained as a Git submodule at `FaceFusion/`. Clone with submodules enabled:
 
 ```bash
 git clone --recurse-submodules https://github.com/amadorgerolaojr2626/FaceSwap-New.git
 ```
 
-Upstream: https://github.com/facefusion/facefusion
+## Current Android status
 
-## App requirements
+This branch adds the initial native Android project shell, consent acknowledgement screen, and ONNX Runtime dependency. It is **not yet a working face-swap APK**. The detector, ArcFace recognition, INSwapper preprocessing/EMAP matrix, masks, alignment, and compositing still need to be ported and validated against the pinned FaceFusion version.
 
-- Preserve upstream FaceFusion processing features and pipeline.
-- Add a consent confirmation before a job can start: “I have permission from everyone whose face appears in this image or video.”
-- The confirmation is an acknowledgement, not proof of consent.
-- Do not support non-consensual intimate imagery or explicit sexual face-swap generation.
+See [FACEFUSION_ANDROID_PORT.md](FACEFUSION_ANDROID_PORT.md) for the exact implementation plan.
 
-## Android status
+## Safety and privacy
 
-FaceFusion is a Python application, not an Android APK. A native Android app needs a compatible Android runtime or a separately engineered Android integration. This repository currently pins the upstream source; it does not yet contain a completed Android app or APK.
+- Use only media featuring people who have given permission.
+- Do not use this app for non-consensual intimate imagery or explicit sexual face swaps.
+- The consent checkbox is an acknowledgement, not proof of consent.
+- The initial app manifest has no INTERNET permission; local inference is the design goal. Build-time dependency downloads are separate from app runtime behavior.
 
 ## Licensing
 
-Review the upstream OpenRAIL-AS license and each model's individual terms before redistribution or bundling model weights.
+FaceFusion's framework license and each model's license are separate. The INSwapper/InsightFace assets are marked non-commercial in upstream model metadata. Review the actual licenses before bundling, redistributing, or using the models commercially.
