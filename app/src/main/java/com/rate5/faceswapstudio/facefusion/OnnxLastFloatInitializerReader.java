@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Reads the final GraphProto.initializer TensorProto from an ONNX file and
@@ -109,7 +111,7 @@ public final class OnnxLastFloatInitializerReader {
             throws IOException {
         long[] dims = new long[0];
         int dataType = 0;
-        float[] floatData = null;
+        List<Float> floatData = new ArrayList<>();
         long rawDataStart = -1L;
         long rawDataLength = -1L;
 
@@ -139,7 +141,7 @@ public final class OnnxLastFloatInitializerReader {
                 dataType = (int) readVarint(file, end);
             } else if (field == TENSOR_PROTO_FLOAT_DATA_FIELD) {
                 if (wire == 5) {
-                    floatData = append(floatData, readFloat(file, end));
+                    floatData.add(readFloat(file, end));
                 } else if (wire == 2) {
                     long length = readVarint(file, end);
                     long packedEnd = checkedEnd(file.getFilePointer(), length, end);
@@ -147,7 +149,7 @@ public final class OnnxLastFloatInitializerReader {
                         throw new IOException("Invalid packed float_data length.");
                     }
                     while (file.getFilePointer() < packedEnd) {
-                        floatData = append(floatData, readFloat(file, packedEnd));
+                        floatData.add(readFloat(file, packedEnd));
                     }
                 } else {
                     throw new IOException("Unsupported TensorProto float_data encoding.");
@@ -177,7 +179,10 @@ public final class OnnxLastFloatInitializerReader {
                 values[i] = buffer.getFloat();
             }
         } else {
-            values = floatData;
+            values = new float[floatData.size()];
+            for (int i = 0; i < values.length; i++) {
+                values[i] = floatData.get(i);
+            }
         }
         return new TensorData(dims, dataType, values);
     }
