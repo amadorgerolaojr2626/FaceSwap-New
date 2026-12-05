@@ -16,6 +16,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
+import android.widget.RadioButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -340,30 +341,87 @@ public final class MainActivity extends Activity {
 
     private void showFaceChoices(boolean source) {
         List<ScrfdOutputDecoder.Detection> faces = source ? sourceFaces : targetFaces;
-        if (faces.isEmpty()) return;
-        String[] choices = new String[faces.size()];
-        for (int i = 0; i < faces.size(); i++) {
-            ScrfdOutputDecoder.Detection face = faces.get(i);
-            choices[i] = String.format(java.util.Locale.US,
-                    "Face %d • confidence %.2f • x %.0f–%.0f, y %.0f–%.0f",
-                    i + 1, face.score, face.box[0], face.box[2], face.box[1], face.box[3]);
-        }
-        new AlertDialog.Builder(this)
+        Bitmap image = source ? sourceBitmap : targetBitmap;
+        if (faces.isEmpty() || image == null) return;
+
+        LinearLayout choices = new LinearLayout(this);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        choices.setPadding(dp(12), dp(8), dp(12), dp(8));
+        List<RadioButton> radios = new ArrayList<>();
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(source ? "Choose source face" : "Choose target face")
-                .setSingleChoiceItems(choices, source ? selectedSourceFace : selectedTargetFace,
-                        (dialog, which) -> {
-                            if (source) {
-                                selectedSourceFace = which;
-                                setStatus("Source face " + (which + 1) + " selected.");
-                            } else {
-                                selectedTargetFace = which;
-                                setStatus("Target face " + (which + 1) + " selected.");
-                            }
-                            updateControls();
-                            dialog.dismiss();
-                        })
+                .setView(choices)
                 .setNegativeButton("Cancel", null)
-                .show();
+                .create();
+
+        for (int i = 0; i < faces.size(); i++) {
+            final int index = i;
+            ScrfdOutputDecoder.Detection face = faces.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+
+            RadioButton radio = new RadioButton(this);
+            radio.setChecked(i == (source ? selectedSourceFace : selectedTargetFace));
+            radios.add(radio);
+            row.addView(radio, new LinearLayout.LayoutParams(dp(48), dp(56)));
+
+            ImageView thumbnail = new ImageView(this);
+            thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumbnail.setImageBitmap(makeFaceThumbnail(image, face));
+            row.addView(thumbnail, new LinearLayout.LayoutParams(dp(76), dp(76)));
+
+            TextView details = label(String.format(java.util.Locale.US,
+                    "Face %d\nConfidence %.2f", i + 1, face.score));
+            details.setTextSize(15);
+            LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            detailParams.leftMargin = dp(12);
+            row.addView(details, detailParams);
+
+            View.OnClickListener select = view -> {
+                for (RadioButton item : radios) item.setChecked(false);
+                radio.setChecked(true);
+                if (source) {
+                    selectedSourceFace = index;
+                    setStatus("Source face " + (index + 1) + " selected.");
+                } else {
+                    selectedTargetFace = index;
+                    setStatus("Target face " + (index + 1) + " selected.");
+                }
+                updateControls();
+                dialog.dismiss();
+            };
+            radio.setOnClickListener(select);
+            thumbnail.setOnClickListener(select);
+            details.setOnClickListener(select);
+            row.setOnClickListener(select);
+            choices.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (i + 1 < faces.size()) {
+                android.view.View separator = new android.view.View(this);
+                separator.setBackgroundColor(0xffdddddd);
+                choices.addView(separator, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+            }
+        }
+        dialog.show();
+    }
+
+    private Bitmap makeFaceThumbnail(Bitmap image, ScrfdOutputDecoder.Detection face) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        float boxWidth = Math.max(1, face.box[2] - face.box[0]);
+        float boxHeight = Math.max(1, face.box[3] - face.box[1]);
+        int padX = Math.round(boxWidth * 0.22f);
+        int padY = Math.round(boxHeight * 0.22f);
+        int left = Math.max(0, (int) Math.floor(face.box[0]) - padX);
+        int top = Math.max(0, (int) Math.floor(face.box[1]) - padY);
+        int right = Math.min(width, (int) Math.ceil(face.box[2]) + padX);
+        int bottom = Math.min(height, (int) Math.ceil(face.box[3]) + padY);
+        if (right <= left || bottom <= top) return image;
+        return Bitmap.createBitmap(image, left, top, right - left, bottom - top);
     }
 
     private void runSelectedFaceSwap() {
