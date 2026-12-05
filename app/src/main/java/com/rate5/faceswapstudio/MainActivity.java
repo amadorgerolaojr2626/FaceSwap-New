@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_SAVE_RESULT = 4206;
     private static final int REQUEST_TARGET_VIDEO = 4207;
     private static final int REQUEST_SAVE_VIDEO = 4208;
+    private static final int REQUEST_ALL_MODELS = 4209;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
@@ -157,6 +158,12 @@ public final class MainActivity extends Activity {
         root.addView(exportVideoButton, matchWrap());
 
         root.addView(sectionTitle("3. Install FaceFusion models"));
+        Button installAllModelsButton = new Button(this);
+        installAllModelsButton.setText("Install All 3 Models (select together)");
+        installAllModelsButton.setOnClickListener(view -> chooseAllModels());
+        root.addView(installAllModelsButton, matchWrap());
+        TextView batchHint = label("Select the three ONNX files in one picker. The app matches detector, ArcFace, and INSwapper by filename, then validates each model.");
+        root.addView(batchHint, matchWrap());
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
         addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
         addModelButton(root, "Install INSwapper 128 FP16", REQUEST_INSWAPPER_MODEL);
@@ -237,6 +244,11 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_ALL_MODELS) {
+            if (resultCode == RESULT_OK && data != null) installSelectedModelBatch(data);
+            else appendLog("Bulk model selection cancelled.");
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
                     || requestCode == REQUEST_INSWAPPER_MODEL) {
@@ -739,6 +751,120 @@ public final class MainActivity extends Activity {
         labelParams.bottomMargin = dp(8);
         root.addView(modelLabel, labelParams);
         modelLabels.put(requestCode, modelLabel);
+    }
+
+    private void chooseAllModels() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, REQUEST_ALL_MODELS);
+    }
+
+    private void installSelectedModelBatch(Intent data) {
+        List<Uri> selected = new ArrayList<>();
+        if (data.getClipData() != null) {
+            android.content.ClipData clip = data.getClipData();
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri item = clip.getItemAt(i).getUri();
+                if (item != null) selected.add(item);
+            }
+        }
+        if (data.getData() != null && selected.isEmpty()) selected.add(data.getData());
+        if (selected.isEmpty()) {
+            setStatus("No model files were selected.");
+            return;
+        }
+
+        final Map<ModelAssetStore.Asset, Uri> matched = new java.util.EnumMap<>(ModelAssetStore.Asset.class);
+        List<String> unrecognized = new ArrayList<>();
+        for (Uri uri : selected) {
+            String name = getDisplayName(uri).toLowerCase(java.util.Locale.US);
+            ModelAssetStore.Asset asset = null;
+            if (name.contains("det_10g") || name.contains("scrfd")) {
+                asset = ModelAssetStore.Asset.SCRFD;
+            } else if (name.contains("arcface")) {
+                asset = ModelAssetStore.Asset.ARCFACE;
+            } else if (name.contains("reswapper") || name.contains("inswapper")) {
+                asset = ModelAssetStore.Asset.INSWAPPER;
+            }
+            if (asset == null) {
+                unrecognized.add(getDisplayName(uri));
+            } else if (matched.containsKey(asset)) {
+                unrecognized.add(getDisplayName(uri) + " (duplicate " + asset.name() + ")");
+            } else {
+                matched.put(asset, uri);
+                try {
+                    getContentResolver().takePersistableUriPermission(
+                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (SecurityException ignored) { }
+            }
+        }
+
+        if (matched.isEmpty()) {
+            setStatus("Couldn't identify the selected files. Use filenames containing det_10g/SCRFD, arcface, and reswapper/inswapper.");
+            return;
+        }
+        StringBuilder summary = new StringBuilder("Bulk import started: ");
+        for (ModelAssetStore.Asset asset : ModelAssetStore.Asset.values()) {
+            if (matched.containsKey(asset)) summary.append(asset.name()).append(" ");
+        }
+        if (!unrecognized.isEmpty()) summary.append("| Skipped: ").append(unrecognized);
+        setStatus(summary.toString());
+        modelExecutor.execute(() -> {
+            int installed = 0;
+            List<String> failures = new ArrayList<>();
+            for (ModelAssetStore.Asset asset : ModelAssetStore.Asset.values()) {
+                Uri uri = matched.get(asset);
+                if (uri == null) continue;
+                String filename = getDisplayName(uri);
+                runOnUiThread(() -> {
+                    TextView label = modelLabels.get(requestCodeForAsset(asset));
+                    if (label != null) label.setText("Installing: " + filename + "…");
+                    setStatus("Validating and installing " + asset.name() + ": " + filename);
+                });
+                try {
+                    ModelAssetStore.InstallResult result = ModelAssetStore.install(
+                            getApplicationContext(), uri, asset);
+                    installed++;
+                    String log = asset.name() + " installed from " + filename
+                            + "; SHA-256: " + result.sha256;
+                    appendLog(log);
+                    runOnUiThread(() -> {
+                        TextView label = modelLabels.get(requestCodeForAsset(asset));
+                        if (label != null) label.setText("Installed: " + filename);
+                    });
+                } catch (Exception error) {
+                    String detail = describeError(error);
+                    failures.add(asset.name() + ": " + detail);
+                    appendLog(asset.name() + " bulk install FAILED: " + detail);
+                    runOnUiThread(() -> {
+                        TextView label = modelLabels.get(requestCodeForAsset(asset));
+                        if (label != null) label.setText("Failed: " + filename + " — " + detail);
+                    });
+                }
+            }
+            final int count = installed;
+            final List<String> failed = new ArrayList<>(failures);
+            runOnUiThread(() -> {
+                String message = "Bulk model import finished: " + count + " model(s) installed.";
+                if (!failed.isEmpty()) message += "\nFailed: " + failed;
+                if (matched.size() < 3) message += "\nSelect the missing model(s) with the individual buttons.";
+                setStatus(message);
+                updateControls();
+            });
+        });
+    }
+
+    private int requestCodeForAsset(ModelAssetStore.Asset asset) {
+        switch (asset) {
+            case SCRFD: return REQUEST_SCRFD_MODEL;
+            case ARCFACE: return REQUEST_ARCFACE_MODEL;
+            case INSWAPPER: return REQUEST_INSWAPPER_MODEL;
+            default: return -1;
+        }
     }
 
     private void chooseModel(int requestCode) {
