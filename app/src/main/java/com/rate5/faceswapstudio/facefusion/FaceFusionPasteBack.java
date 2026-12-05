@@ -367,27 +367,48 @@ public final class FaceFusionPasteBack {
 
     /** FaceFusion model output is [1,3,H,W] RGB with values expected in [0,1]. */
     private static int sampleRgb(float[] chw, int size, double x, double y) {
-        int x0 = clamp((int) Math.floor(x), 0, size - 1);
-        int y0 = clamp((int) Math.floor(y), 0, size - 1);
-        int x1 = Math.min(size - 1, x0 + 1);
-        int y1 = Math.min(size - 1, y0 + 1);
-        double fx = x - x0, fy = y - y0;
         int plane = size * size;
-        int r = channel(chw, 0, plane, x0, y0, x1, y1, size, fx, fy);
-        int g = channel(chw, plane, plane, x0, y0, x1, y1, size, fx, fy);
-        int b = channel(chw, 2 * plane, plane, x0, y0, x1, y1, size, fx, fy);
+        int r = channelCubic(chw, 0, size, x, y);
+        int g = channelCubic(chw, plane, size, x, y);
+        int b = channelCubic(chw, 2 * plane, size, x, y);
         return 0xff000000 | (r << 16) | (g << 8) | b;
     }
 
-    private static int channel(float[] data, int offset, int plane,
-            int x0, int y0, int x1, int y1, int size, double fx, double fy) {
-        double p00 = unit(data[offset + y0 * size + x0]);
-        double p10 = unit(data[offset + y0 * size + x1]);
-        double p01 = unit(data[offset + y1 * size + x0]);
-        double p11 = unit(data[offset + y1 * size + x1]);
-        double top = p00 + (p10 - p00) * fx;
-        double bottom = p01 + (p11 - p01) * fx;
-        return clamp((int) Math.round((top + (bottom - top) * fy) * 255.0), 0, 255);
+    /**
+     * Catmull-Rom bicubic reconstruction for the 128px generated face.
+     * Bilinear reconstruction softened fine eye/nose edges after the local
+     * detail pass; cubic reconstruction retains more edge contrast while
+     * clamping ringing/overshoot to the valid RGB range.
+     */
+    private static int channelCubic(float[] data, int offset, int size,
+            double x, double y) {
+        int baseX = (int) Math.floor(x);
+        int baseY = (int) Math.floor(y);
+        double fx = x - baseX;
+        double fy = y - baseY;
+        double[] wx = cubicWeights(fx);
+        double[] wy = cubicWeights(fy);
+        double value = 0.0;
+        for (int j = 0; j < 4; j++) {
+            int sy = clamp(baseY + j - 1, 0, size - 1);
+            for (int i = 0; i < 4; i++) {
+                int sx = clamp(baseX + i - 1, 0, size - 1);
+                value += unit(data[offset + sy * size + sx]) * wx[i] * wy[j];
+            }
+        }
+        return clamp((int) Math.round(Math.max(0.0, Math.min(1.0, value)) * 255.0),
+                0, 255);
+    }
+
+    private static double[] cubicWeights(double t) {
+        double t2 = t * t;
+        double t3 = t2 * t;
+        return new double[] {
+                -0.5 * t + t2 - 0.5 * t3,
+                1.0 - 2.5 * t2 + 1.5 * t3,
+                0.5 * t + 2.0 * t2 - 1.5 * t3,
+                -0.5 * t2 + 0.5 * t3
+        };
     }
 
     private static double unit(float value) {
