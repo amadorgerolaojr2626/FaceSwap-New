@@ -30,6 +30,7 @@ public final class OnnxLastFloatInitializerReader {
     private static final int TENSOR_PROTO_FLOAT_DATA_FIELD = 4;
     private static final int TENSOR_PROTO_RAW_DATA_FIELD = 9;
     private static final int ONNX_FLOAT = 1;
+    private static final int ONNX_FLOAT16 = 10;
 
     private OnnxLastFloatInitializerReader() {
     }
@@ -57,8 +58,8 @@ public final class OnnxLastFloatInitializerReader {
 
             TensorData tensor = readTensor(file, lastInitializer.payloadStart,
                     lastInitializer.payloadEnd);
-            if (tensor.dataType != ONNX_FLOAT) {
-                throw new IOException("The final ONNX initializer is not FLOAT.");
+            if (tensor.dataType != ONNX_FLOAT && tensor.dataType != ONNX_FLOAT16) {
+                throw new IOException("The final ONNX initializer is neither FLOAT nor FLOAT16.");
             }
             if (tensor.dims.length != 2 || tensor.dims[0] != 512 || tensor.dims[1] != 512) {
                 throw new IOException("The final initializer is not a 512 x 512 EMAP tensor.");
@@ -167,16 +168,18 @@ public final class OnnxLastFloatInitializerReader {
 
         float[] values;
         if (rawDataStart >= 0L) {
-            if (rawDataLength != 512L * 512L * 4L) {
-                throw new IOException("EMAP raw_data must be exactly 1 MiB.");
+            long bytesPerValue = dataType == ONNX_FLOAT16 ? 2L : 4L;
+            if (rawDataLength != 512L * 512L * bytesPerValue) {
+                throw new IOException("EMAP raw_data has an unexpected byte length.");
             }
             values = new float[512 * 512];
             file.seek(rawDataStart);
-            byte[] chunk = new byte[values.length * 4];
+            byte[] chunk = new byte[(int) rawDataLength];
             file.readFully(chunk);
             ByteBuffer buffer = ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN);
             for (int i = 0; i < values.length; i++) {
-                values[i] = buffer.getFloat();
+                values[i] = dataType == ONNX_FLOAT16
+                        ? halfToFloat(buffer.getShort()) : buffer.getFloat();
             }
         } else {
             values = new float[floatData.size()];
@@ -187,7 +190,7 @@ public final class OnnxLastFloatInitializerReader {
         return new TensorData(dims, dataType, values);
     }
 
-    private static void skipField(RandomAccessFile file, int wireType, long end)
+    private static float halfToFloat(short half) {\n        int bits = half & 0xffff;\n        int sign = (bits & 0x8000) << 16;\n        int exponent = (bits >>> 10) & 0x1f;\n        int fraction = bits & 0x03ff;\n        int floatBits;\n        if (exponent == 0) {\n            if (fraction == 0) {\n                floatBits = sign;\n            } else {\n                int e = -14;\n                while ((fraction & 0x0400) == 0) {\n                    fraction <<= 1;\n                    e--;\n                }\n                fraction &= 0x03ff;\n                floatBits = sign | ((e + 127) << 23) | (fraction << 13);\n            }\n        } else if (exponent == 0x1f) {\n            floatBits = sign | 0x7f800000 | (fraction << 13);\n        } else {\n            floatBits = sign | ((exponent - 15 + 127) << 23) | (fraction << 13);\n        }\n        return Float.intBitsToFloat(floatBits);\n    }\n\n    private static void skipField(RandomAccessFile file, int wireType, long end)
             throws IOException {
         switch (wireType) {
             case 0:
