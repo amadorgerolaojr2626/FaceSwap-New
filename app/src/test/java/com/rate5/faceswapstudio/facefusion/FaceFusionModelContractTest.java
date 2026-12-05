@@ -14,14 +14,14 @@ public class FaceFusionModelContractTest {
         inputs.put("source", new long[]{1, 512});
         inputs.put("target", new long[]{1, 3, 128, 128});
         Map<String, long[]> outputs = Collections.singletonMap("output", new long[]{1, 3, 128, 128});
-        assertTrue(FaceFusionModelContract.classify(inputs, outputs).startsWith("INSwapper-compatible"));
+        assertTrue(FaceFusionModelContract.classify(inputs, outputs).startsWith("Tensor shapes resemble the FaceFusion INSwapper"));
     }
 
     @Test
     public void recognizesExpectedArcFaceSignature() {
         Map<String, long[]> inputs = Collections.singletonMap("input", new long[]{1, 3, 112, 112});
         Map<String, long[]> outputs = Collections.singletonMap("embedding", new long[]{1, 512});
-        assertTrue(FaceFusionModelContract.classify(inputs, outputs).startsWith("ArcFace-compatible"));
+        assertTrue(FaceFusionModelContract.classify(inputs, outputs).startsWith("Tensor shapes resemble the FaceFusion ArcFace"));
     }
 
     @Test
