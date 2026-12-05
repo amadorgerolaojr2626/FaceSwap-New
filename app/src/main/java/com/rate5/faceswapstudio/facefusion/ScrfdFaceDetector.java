@@ -38,8 +38,9 @@ public final class ScrfdFaceDetector implements AutoCloseable {
                 1.0f,
                 Math.min((float) detectorWidth / originalWidth,
                         (float) detectorHeight / originalHeight));
-        int resizedWidth = Math.max(1, Math.round(originalWidth * scale));
-        int resizedHeight = Math.max(1, Math.round(originalHeight * scale));
+        // FaceFusion restrict_frame() truncates scaled dimensions to integer pixels.
+        int resizedWidth = Math.max(1, (int) (originalWidth * scale));
+        int resizedHeight = Math.max(1, (int) (originalHeight * scale));
 
         Bitmap resized = originalBitmap;
         boolean ownsResized = false;
