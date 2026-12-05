@@ -166,6 +166,10 @@ public final class OnnxLastFloatInitializerReader {
             position = file.getFilePointer();
         }
 
+        if (rawDataStart < 0L && !floatData.isEmpty() && dataType != ONNX_FLOAT) {
+            throw new IOException("TensorProto.float_data is only supported for FLOAT32 tensors.");
+        }
+
         float[] values;
         if (rawDataStart >= 0L) {
             long bytesPerValue = dataType == ONNX_FLOAT16 ? 2L : 4L;
