@@ -28,7 +28,7 @@ public final class FaceFusionInSwapperPipeline {
             int featherPixels) throws Exception {
         float[] generated = swapSelectedTargetFace(sourceImage, sourceFace, targetImage,
                 targetFace, arcFaceRunner, inSwapperRunner, emap, faceSwapperWeight);
-        double[] targetToCrop = FaceLandmarkAlignment.estimateSimilarityTransform(
+        double[] targetToCrop = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
                 targetFace.landmarks, FaceLandmarkAlignment.Template.ARCFACE_128);
         return FaceFusionPasteBack.compose(targetImage, generated, targetToCrop,
                 128, featherPixels, targetFace.landmarks);

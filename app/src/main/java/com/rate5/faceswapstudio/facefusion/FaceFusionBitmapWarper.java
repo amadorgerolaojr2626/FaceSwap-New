@@ -24,7 +24,7 @@ public final class FaceFusionBitmapWarper {
         int[] sourcePixels = new int[sourceWidth * sourceHeight];
         source.getPixels(sourcePixels, 0, sourceWidth, 0, 0, sourceWidth, sourceHeight);
 
-        double[] matrix = FaceLandmarkAlignment.estimateSimilarityTransform(landmarksXY, template);
+        double[] matrix = FaceLandmarkAlignment.estimateSimilarityTransformRansac(landmarksXY, template);
         double determinant = matrix[0] * matrix[4] - matrix[1] * matrix[3];
         if (!Double.isFinite(determinant) || Math.abs(determinant) < 1.0e-12) {
             throw new IllegalArgumentException("Face alignment transform is not invertible.");
