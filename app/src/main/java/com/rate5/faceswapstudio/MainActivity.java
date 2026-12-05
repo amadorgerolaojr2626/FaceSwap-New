@@ -121,14 +121,7 @@ public final class MainActivity extends Activity {
         root.addView(sectionTitle("4. Face selection and swap"));
         detectButton = new Button(this);
         detectButton.setText("Detect faces");
-        boolean imagesReady = sourceUri != null && targetUri != null;
-        java.io.File detector = ModelAssetStore.getInstalledFile(
-                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
-        detectButton.setEnabled(allowed && imagesReady && detector.isFile());
-        if (chooseSourceFaceButton != null) {
-            chooseSourceFaceButton.setEnabled(!sourceFaces.isEmpty());
-            chooseTargetFaceButton.setEnabled(!targetFaces.isEmpty());
-        }
+        detectButton.setEnabled(false);
         detectButton.setOnClickListener(view -> detectFaces());
         root.addView(detectButton, matchWrap());
         chooseSourceFaceButton = new Button(this);
@@ -378,8 +371,14 @@ public final class MainActivity extends Activity {
         boolean allowed = consent != null && consent.isChecked();
         chooseSourceButton.setEnabled(allowed);
         chooseTargetButton.setEnabled(allowed);
-        // Keep disabled until real model loading and face-selection UI are connected.
-        detectButton.setEnabled(false);
+        java.io.File detector = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
+        boolean imagesReady = sourceUri != null && targetUri != null;
+        detectButton.setEnabled(allowed && imagesReady && detector.isFile());
+        if (chooseSourceFaceButton != null) {
+            chooseSourceFaceButton.setEnabled(!sourceFaces.isEmpty());
+            chooseTargetFaceButton.setEnabled(!targetFaces.isEmpty());
+        }
     }
 
     private TextView sectionTitle(String text) {
