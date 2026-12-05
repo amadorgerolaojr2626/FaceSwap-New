@@ -13,14 +13,14 @@ This is a native Android port of the same model pipeline, not a claim that the d
 
 1. Inspect the pinned FaceFusion 3.9.2 source for the exact detector, face recognizer, landmark template, crop/warp, normalization, and swapper tensor contracts.
 2. Implement matching face detection and five-point landmark handling.
-3. Implement the matching ArcFace recognizer and embedding normalization.
+3. Implement the matching ArcFace recognizer and embedding normalization. (Preprocessing and an ONNX inference runner are now present; alignment and validation against the original model remain.)
 4. Load the original INSwapper ONNX graph and extract/use its trained EMAP matrix exactly as the upstream implementation does. Never replace it with an identity matrix or an unrelated embedding converter.
 5. Match FaceFusion's 128x128 swapper input preprocessing and output interpretation.
 6. Port mask generation, inverse affine warp, blending, and face selection.
 7. Validate still images against FaceFusion 3.9.2 desktop outputs before adding video.
 8. Add video frame processing and audio-preserving MP4 export only after still-image tests pass.
 
-## Model files and licensing
+## Implemented foundation pieces\n\n- INSwapper ONNX inference runner with tensor signature checks.\n- FaceFusion-style source embedding projection/balancing helper.\n- ONNX final-initializer reader for the expected 512x512 EMAP shape (actual model provenance still needs verification).\n- ArcFace 112x112 RGB/NCHW preprocessing and 512-D L2 normalization.\n- ArcFace ONNX inference runner for the expected `input` `[1,3,112,112]` and `[1,512]` output signature.\n- Unit tests have been added for preprocessing, embedding math, and initializer parsing, but have not yet been executed in an Android/Gradle build.\n\n## Model files and licensing
 
 Model weights are not committed to this repository. Verify each model's origin, hash, and license before downloading, bundling, or distributing it. FaceFusion's framework license does not automatically grant redistribution rights for every model asset. INSwapper/InsightFace assets are marked non-commercial in the upstream model metadata; review the actual terms before any distribution or commercial use.
 
@@ -34,4 +34,4 @@ Require users to have permission from everyone depicted. Do not build features f
 
 ## Current status
 
-The repository now contains the Android app shell and ONNX Runtime dependency. No face detector, recognition model, INSwapper weights, EMAP handling, or compositing pipeline has been connected yet. The Start button is intentionally informational until those stages are implemented and tested.
+The repository contains the Android app shell, ONNX Runtime dependency, INSwapper inference boundary, EMAP extraction/preparation helpers, and ArcFace preprocessing/inference boundary. The detector, five-point landmark model, alignment/warp implementation, end-to-end pipeline, and compositing are not connected yet. Actual model files are still needed to verify graph signatures and outputs. No complete face swap can be run yet.
