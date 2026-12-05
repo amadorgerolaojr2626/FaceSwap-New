@@ -36,6 +36,16 @@ public final class FaceFusionPasteBack {
             int cropSize,
             int featherPixels,
             float[] targetLandmarks) {
+        return compose(target, generatedNchwRgb, sourceToCrop, cropSize,
+                featherPixels, targetLandmarks, null);
+    }
+
+    /** Uses 68 target landmarks for the primary face contour, while retaining
+     * the five-point landmarks for the existing mouth-preservation behavior. */
+    public static Bitmap compose(
+            Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
+            int cropSize, int featherPixels, float[] targetLandmarks,
+            float[] targetLandmarks68) {
         if (target == null || target.isRecycled()) {
             throw new IllegalArgumentException("A valid target bitmap is required.");
         }
@@ -55,6 +65,8 @@ public final class FaceFusionPasteBack {
         if (!Double.isFinite(determinant) || Math.abs(determinant) < 1.0e-12) {
             throw new IllegalArgumentException("Affine transform is not invertible.");
         }
+
+        double[][] landmarkMask = buildLandmarkMask(targetLandmarks68, a, b, tx, c, d, ty);
 
         int width = target.getWidth();
         int height = target.getHeight();
@@ -91,7 +103,9 @@ public final class FaceFusionPasteBack {
                 // the jaw and chin, and clipped above the neck/shoulders.
                 // This prevents the aligned crop's lower corners from painting
                 // generated cheek pixels onto the target's shoulders.
-                double alpha = faceMaskAlpha(cropX, cropY, cropSize, featherPixels);
+                double alpha = landmarkMask != null
+                        ? faceMaskAlpha(cropX, cropY, landmarkMask, featherPixels)
+                        : faceMaskAlpha(cropX, cropY, cropSize, featherPixels);
                 if (alpha <= 0.0) continue;
 
                 int generated = sampleRgb(generatedNchwRgb, cropSize, cropX, cropY);
@@ -195,6 +209,88 @@ public final class FaceFusionPasteBack {
         // softened the whole face boundary and made the pasted mask look blurry.
         double feather = Math.max(1.0, featherPixels * scale * 0.55);
         return smoothstep(0.0, feather, edge);
+    }
+
+    /** Builds a crop-space face contour from 68 landmarks. */
+    private static double[][] buildLandmarkMask(float[] points, double a, double b,
+            double tx, double c, double d, double ty) {
+        if (points == null || points.length != 136) return null;
+        for (float value : points) if (!Float.isFinite(value)) return null;
+        double[][] jaw = new double[17][2];
+        for (int i = 0; i <= 16; i++)
+            jaw[i] = mapPoint(points[i * 2], points[i * 2 + 1], a, b, tx, c, d, ty);
+        double[] leftEye = average(points, 36, 42);
+        double[] rightEye = average(points, 42, 48);
+        double eyeDistance = Math.hypot(rightEye[0] - leftEye[0], rightEye[1] - leftEye[1]);
+        if (!Double.isFinite(eyeDistance) || eyeDistance < 4.0) return null;
+        double[] leftBrow = mapPoint(points[34], points[35], a, b, tx, c, d, ty);
+        double[] rightBrow = mapPoint(points[52], points[53], a, b, tx, c, d, ty);
+        double[] leftEyeCrop = mapPoint(leftEye[0], leftEye[1], a, b, tx, c, d, ty);
+        double[] rightEyeCrop = mapPoint(rightEye[0], rightEye[1], a, b, tx, c, d, ty);
+        if (distance(jaw[0], leftBrow) > 65 || distance(jaw[16], rightBrow) > 65
+                || distance(leftBrow, rightBrow) < 8) return null;
+        double foreheadLift = Math.max(8.0, Math.min(25.0, eyeDistance * 0.78));
+        double centerX = (leftBrow[0] + rightBrow[0]) * 0.5;
+        double centerY = (leftBrow[1] + rightBrow[1]) * 0.5 - foreheadLift;
+        // Jawline 0..16, then a smooth estimated forehead arc from right to left.
+        double[][] polygon = new double[30][2];
+        int n = 0;
+        for (double[] p : jaw) polygon[n++] = p;
+        for (int i = 0; i <= 12; i++) {
+            double t = 1.0 - i / 12.0;
+            double one = 1.0 - t;
+            double x = one * one * leftBrow[0] + 2 * one * t * centerX + t * t * rightBrow[0];
+            double y = one * one * leftBrow[1] + 2 * one * t * centerY + t * t * rightBrow[1];
+            polygon[n++] = new double[] {x, y};
+        }
+        if (n != polygon.length) return null;
+        // If landmarks are implausible or eyes fall outside, retain the old mask.
+        if (!insidePolygon(leftEyeCrop[0], leftEyeCrop[1], polygon)
+                || !insidePolygon(rightEyeCrop[0], rightEyeCrop[1], polygon)) return null;
+        return polygon;
+    }
+
+    private static double[] average(float[] points, int start, int end) {
+        double x = 0, y = 0;
+        for (int i = start; i < end; i++) { x += points[i * 2]; y += points[i * 2 + 1]; }
+        return new double[] {x / (end - start), y / (end - start)};
+    }
+
+    private static double[] mapPoint(double x, double y, double a, double b,
+            double tx, double c, double d, double ty) {
+        return new double[] {a * x + b * y + tx, c * x + d * y + ty};
+    }
+
+    private static double distance(double[] p, double[] q) {
+        return Math.hypot(p[0] - q[0], p[1] - q[1]);
+    }
+
+    /** Feather only inside the contour, keeping generated pixels off shoulders/background. */
+    private static double faceMaskAlpha(double x, double y, double[][] polygon,
+            int featherPixels) {
+        if (!insidePolygon(x, y, polygon)) return 0.0;
+        double minDistance = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < polygon.length; i++) {
+            double[] p = polygon[i], q = polygon[(i + 1) % polygon.length];
+            double dx = q[0] - p[0], dy = q[1] - p[1];
+            double length2 = dx * dx + dy * dy;
+            double t = length2 <= 1.0e-9 ? 0.0
+                    : Math.max(0.0, Math.min(1.0, ((x - p[0]) * dx + (y - p[1]) * dy) / length2));
+            minDistance = Math.min(minDistance, Math.hypot(x - (p[0] + t * dx), y - (p[1] + t * dy)));
+        }
+        double feather = Math.max(1.0, Math.min(5.0, featherPixels * 0.55));
+        return smoothstep(0.0, feather, minDistance);
+    }
+
+    private static boolean insidePolygon(double x, double y, double[][] polygon) {
+        boolean inside = false;
+        for (int i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+            double xi = polygon[i][0], yi = polygon[i][1];
+            double xj = polygon[j][0], yj = polygon[j][1];
+            if ((yi > y) != (yj > y)
+                    && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
     }
 
     /** FaceFusion model output is [1,3,H,W] RGB with values expected in [0,1]. */
