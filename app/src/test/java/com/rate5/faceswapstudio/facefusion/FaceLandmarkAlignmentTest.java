@@ -43,4 +43,26 @@ public class FaceLandmarkAlignmentTest {
         assertEquals(template.normalizedPoints[0][0] * 128.0, mapped[0], 1.0e-4);
         assertEquals(template.normalizedPoints[0][1] * 128.0, mapped[1], 1.0e-4);
     }
+    @Test
+    public void robustFitRejectsOneBadLandmark() {
+        FaceLandmarkAlignment.Template template =
+                FaceLandmarkAlignment.Template.ARCFACE_128;
+        float[] points = new float[10];
+        for (int i = 0; i < 5; i++) {
+            points[2 * i] = (float) (template.normalizedPoints[i][0] * 128.0 * 1.7 + 24.0);
+            points[2 * i + 1] = (float) (template.normalizedPoints[i][1] * 128.0 * 1.7 + 18.0);
+        }
+        // Simulate a profile/occluded mouth corner that SCRFD localized poorly.
+        points[8] += 28.0f;
+        points[9] -= 19.0f;
+
+        double[] matrix = FaceLandmarkAlignment.estimateSimilarityTransformRansac(points, template);
+        for (int i = 0; i < 4; i++) {
+            float[] mapped = FaceLandmarkAlignment.transformPoint(
+                    matrix, points[2 * i], points[2 * i + 1]);
+            assertEquals(template.normalizedPoints[i][0] * 128.0, mapped[0], 0.2);
+            assertEquals(template.normalizedPoints[i][1] * 128.0, mapped[1], 0.2);
+        }
+    }
+
 }
