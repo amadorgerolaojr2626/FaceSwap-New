@@ -83,7 +83,7 @@ public final class MainActivity extends Activity {
         root.addView(title, matchWrap());
 
         TextView intro = new TextView(this);
-        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing");
+        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing\\nModel weights have separate licenses; INSwapper is marked non-commercial.");
         intro.setTextSize(14);
         intro.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams introParams = matchWrap();
@@ -297,8 +297,11 @@ public final class MainActivity extends Activity {
             } catch (Exception error) {
                 if (source != null && source != sourceBitmap && !source.isRecycled()) source.recycle();
                 if (target != null && target != targetBitmap && !target.isRecycled()) target.recycle();
-                runOnUiThread(() -> status.setText("Face detection failed: "
-                        + error.getClass().getSimpleName() + ": " + error.getMessage()));
+                runOnUiThread(() -> {
+                    status.setText("Face detection failed: "
+                            + error.getClass().getSimpleName() + ": " + error.getMessage());
+                    updateControls();
+                });
             }
         });
     }
