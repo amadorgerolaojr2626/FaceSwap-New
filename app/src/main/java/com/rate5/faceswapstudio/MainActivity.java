@@ -723,7 +723,11 @@ public final class MainActivity extends Activity {
                     resultBitmap = composed;
                     resultPreview.setImageBitmap(composed);
                     saveButton.setEnabled(true);
-                    use68 ? setStatus("68-point assisted still-image swap finished. Review alignment and mask before saving.") : setStatus("Still-image swap finished with five-point fallback. Review before saving.");
+                    if (use68) {
+                        setStatus("68-point assisted still-image swap finished. Review alignment and mask before saving.");
+                    } else {
+                        setStatus("Still-image swap finished with five-point fallback. Review before saving.");
+                    }
                     updateControls();
                 });
             } catch (Exception error) {
