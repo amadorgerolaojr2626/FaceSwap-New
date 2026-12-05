@@ -57,8 +57,8 @@ public final class ScrfdOutputDecoder {
             float[] landmarks = requireLength(outputs[level + 6], count * 10, "landmark");
 
             int index = 0;
-            for (int y = 0; y < gridHeight; y++) {
-                for (int x = 0; x < gridWidth; x++) {
+            for (int x = 0; x < gridWidth; x++) {
+                for (int y = 0; y < gridHeight; y++) {
                     for (int anchor = 0; anchor < ANCHORS_PER_CELL; anchor++, index++) {
                         float score = scores[index];
                         if (!Float.isFinite(score) || score < scoreThreshold) {
