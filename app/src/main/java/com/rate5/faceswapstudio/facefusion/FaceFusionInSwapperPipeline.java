@@ -31,7 +31,7 @@ public final class FaceFusionInSwapperPipeline {
         double[] targetToCrop = FaceLandmarkAlignment.estimateSimilarityTransform(
                 targetFace.landmarks, FaceLandmarkAlignment.Template.ARCFACE_128);
         return FaceFusionPasteBack.compose(targetImage, generated, targetToCrop,
-                128, featherPixels);
+                128, featherPixels, targetFace.landmarks);
     }
 
     public static float[] swapSelectedTargetFace(
