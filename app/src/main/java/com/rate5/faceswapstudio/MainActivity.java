@@ -167,13 +167,13 @@ public final class MainActivity extends Activity {
                 StringBuilder report = new StringBuilder();
                 Map<String, long[]> inputShapes = collectShapes(session.getInputInfo());
                 Map<String, long[]> outputShapes = collectShapes(session.getOutputInfo());
-                report.append("ONNX model loaded successfully.\\n\\nINPUTS\\n");
+                report.append("ONNX model loaded successfully.\n\nINPUTS\n");
                 appendNodes(report, session.getInputInfo());
-                report.append("\\nOUTPUTS\\n");
+                report.append("\nOUTPUTS\n");
                 appendNodes(report, session.getOutputInfo());
-                report.append("\\n\\nMODEL SIGNATURE\\n");
+                report.append("\n\nMODEL SIGNATURE\n");
                 report.append(FaceFusionModelContract.classify(inputShapes, outputShapes));
-                report.append("\\n\\nSignature matching is a preliminary check only; it does not run a swap.");
+                report.append("\n\nSignature matching is a preliminary check only; it does not run a swap.");
                 runOnUiThread(() -> status.setText(report.toString()));
             } catch (Exception error) {
                 runOnUiThread(() -> status.setText(
