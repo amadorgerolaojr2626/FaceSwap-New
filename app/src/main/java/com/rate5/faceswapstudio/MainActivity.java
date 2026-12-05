@@ -16,6 +16,8 @@ import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
 
+import com.rate5.faceswapstudio.facefusion.FaceFusionModelContract;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -163,11 +165,15 @@ public final class MainActivity extends Activity {
                  OrtSession session = OrtEnvironment.getEnvironment()
                          .createSession(selectedModel.getAbsolutePath(), options)) {
                 StringBuilder report = new StringBuilder();
-                report.append("ONNX model loaded successfully.\n\nINPUTS\n");
+                Map<String, long[]> inputShapes = collectShapes(session.getInputInfo());
+                Map<String, long[]> outputShapes = collectShapes(session.getOutputInfo());
+                report.append("ONNX model loaded successfully.\\n\\nINPUTS\\n");
                 appendNodes(report, session.getInputInfo());
-                report.append("\nOUTPUTS\n");
+                report.append("\\nOUTPUTS\\n");
                 appendNodes(report, session.getOutputInfo());
-                report.append("\n\nThis confirms graph metadata only. It does not confirm FaceFusion compatibility or run a swap.");
+                report.append("\\n\\nMODEL SIGNATURE\\n");
+                report.append(FaceFusionModelContract.classify(inputShapes, outputShapes));
+                report.append("\\n\\nSignature matching is a preliminary check only; it does not run a swap.");
                 runOnUiThread(() -> status.setText(report.toString()));
             } catch (Exception error) {
                 runOnUiThread(() -> status.setText(
@@ -178,6 +184,17 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> inspectButton.setEnabled(true));
             }
         });
+    }
+
+    private static Map<String, long[]> collectShapes(Map<String, NodeInfo> nodes) {
+        java.util.HashMap<String, long[]> shapes = new java.util.HashMap<>();
+        for (Map.Entry<String, NodeInfo> entry : nodes.entrySet()) {
+            Object info = entry.getValue().getInfo();
+            if (info instanceof TensorInfo) {
+                shapes.put(entry.getKey(), ((TensorInfo) info).getShape());
+            }
+        }
+        return shapes;
     }
 
     private static void appendNodes(StringBuilder report, Map<String, NodeInfo> nodes) {
