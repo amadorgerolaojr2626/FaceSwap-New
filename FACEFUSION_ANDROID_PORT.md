@@ -34,7 +34,7 @@ Require users to have permission from everyone depicted. Do not build features f
 
 ## Current status
 
-The repository contains the Android app shell, ONNX Runtime dependency, INSwapper inference boundary, EMAP extraction/preparation helpers, and ArcFace preprocessing/inference boundary. SCRFD input preprocessing, ONNX inference, and five-point output decoding are now present as separate components; they are not yet wired into a complete image-processing flow. A portable landmark transform helper exists, but OpenCV-equivalent image warping, the end-to-end pipeline, and compositing are still missing. Actual model files are still needed to verify graph signatures and outputs. No complete face swap can be run yet.
+The repository contains the Android app shell, ONNX Runtime dependency, INSwapper inference boundary, EMAP extraction/preparation helpers, and ArcFace preprocessing/inference boundary. SCRFD input preprocessing, ONNX inference, and five-point output decoding are now present as separate components; they are not yet wired into a complete image-processing flow. A portable landmark transform helper, crop inference pipeline, inverse warp, and basic soft-edge compositing path now exist. Actual model files are still needed to verify graph signatures and outputs. The new path has not been built or tested on an Android device, so a working end-to-end swap is not yet verified.
 
 
 ## SCRFD detector decoding foundation
@@ -51,3 +51,12 @@ The repository contains the Android app shell, ONNX Runtime dependency, INSwappe
 - Android's filtered bitmap resize is an approximation of FaceFusion's OpenCV `INTER_AREA`; pixel-level equivalence is not claimed. EXIF orientation should be normalized before calling the detector.
 - No model weights were downloaded or bundled. Actual graph output order/shapes still need to be checked against the exact SCRFD asset, and this code has not been built or run on-device.
 - The source repository identifies SCRFD as InsightFace, non-commercial. Check the exact model asset license and terms before distributing an app that includes it.
+
+
+## Still-image inverse warp and compositing
+
+- Added `FaceFusionPasteBack.java`. It interprets the INSwapper result as RGB NCHW [0,1], converts it to RGB pixels, maps the generated crop back through the inverse five-point affine transform, clips work to the affected target-image rectangle, and alpha blends it into a copy of the target bitmap.
+- The initial mask is a soft feathered rectangular crop-edge mask. This avoids a hard square edge but is only a basic fallback; FaceFusion's configurable box/occlusion/region mask stack and exact OpenCV blur behavior are not yet ported.
+- Added `swapSelectedTargetFaceAndComposite` to the still-image pipeline. It runs the existing source/target embedding and INSwapper stages, then composites the result onto the target bitmap using the target's 128 template transform.
+- This is a first still-image compositing path, not yet an app-ready workflow. No real model assets have been validated, no Android build or device test has run, and no visual parity test against FaceFusion desktop has been performed.
+- The Android implementation uses Java bilinear sampling and a soft edge mask; do not expect pixel-identical results to FaceFusion's OpenCV warp and mask processing.
