@@ -740,6 +740,13 @@ public final class MainActivity extends Activity {
         boolean allowed = consent != null && consent.isChecked();
         chooseSourceButton.setEnabled(allowed);
         chooseTargetButton.setEnabled(allowed);
+        if (chooseTargetVideoButton != null) chooseTargetVideoButton.setEnabled(allowed);
+        java.io.File videoDetector = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
+        if (analyzeVideoButton != null) {
+            analyzeVideoButton.setEnabled(allowed && sourceUri != null
+                    && targetVideoUri != null && videoDetector.isFile());
+        }
         java.io.File detector = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.SCRFD);
         boolean imagesReady = sourceUri != null && targetUri != null;
