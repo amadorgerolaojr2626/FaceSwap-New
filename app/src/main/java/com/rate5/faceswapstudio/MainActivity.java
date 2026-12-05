@@ -3,6 +3,8 @@ package com.rate5.faceswapstudio;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
 import android.graphics.Bitmap;
@@ -70,6 +72,8 @@ public final class MainActivity extends Activity {
     private Bitmap resultBitmap;
     private CheckBox consent;
     private final Map<Integer, TextView> modelLabels = new HashMap<>();
+    private TextView logView;
+    private final StringBuilder diagnosticLog = new StringBuilder();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -164,6 +168,22 @@ public final class MainActivity extends Activity {
         statusParams.topMargin = dp(14);
         root.addView(status, statusParams);
 
+        root.addView(sectionTitle("6. Diagnostic logs"));
+        TextView logHint = label("Recent app events and error details. Logs remain on this screen until it closes.");
+        root.addView(logHint, matchWrap());
+        logView = label("No diagnostic events yet.");
+        logView.setTextIsSelectable(true);
+        logView.setTextSize(12);
+        logView.setPadding(dp(10), dp(10), dp(10), dp(10));
+        logView.setBackgroundColor(0xffeeeeee);
+        LinearLayout.LayoutParams logParams = matchWrap();
+        logParams.topMargin = dp(6);
+        root.addView(logView, logParams);
+        Button copyLogsButton = new Button(this);
+        copyLogsButton.setText("Copy diagnostic logs");
+        copyLogsButton.setOnClickListener(view -> copyDiagnosticLogs());
+        root.addView(copyLogsButton, matchWrap());
+
         TextView privacy = label("Privacy: images are selected through Android's document picker and are processed locally. This app does not request internet access. Use only consensual, non-explicit face swaps. The checkbox is an acknowledgement, not proof of consent.");
         LinearLayout.LayoutParams privacyParams = matchWrap();
         privacyParams.topMargin = dp(22);
@@ -175,7 +195,7 @@ public final class MainActivity extends Activity {
 
     private void chooseImage(int requestCode) {
         if (consent == null || !consent.isChecked()) {
-            status.setText("Please acknowledge that you have permission from everyone shown before selecting media.");
+            setStatus("Please acknowledge that you have permission from everyone shown before selecting media.");
             return;
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -188,7 +208,15 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
+                    || requestCode == REQUEST_INSWAPPER_MODEL) {
+                appendLog("Model picker cancelled or returned no file (request " + requestCode + ").");
+            }
+            return;
+        }
+        Uri uri = data.getData();
+        appendLog("File selected for request " + requestCode + ": " + getDisplayName(uri));
         Uri uri = data.getData();
         if (requestCode == REQUEST_SAVE_RESULT) {
             saveResultToUri(uri);
@@ -428,6 +456,7 @@ public final class MainActivity extends Activity {
     }
 
     private void installModel(Uri uri, int requestCode) {
+        appendLog("Starting model import for request " + requestCode + ". URI=" + uri);
         final ModelAssetStore.Asset asset;
         if (requestCode == REQUEST_SCRFD_MODEL) {
             asset = ModelAssetStore.Asset.SCRFD;
@@ -456,6 +485,8 @@ public final class MainActivity extends Activity {
             } catch (Exception error) {
                 android.util.Log.e("FaceSwapStudio", asset.name() + " model import failed", error);
                 String detail = describeError(error);
+                appendLog(asset.name() + " model import FAILED: " + detail);
+                android.util.Log.e("FaceSwapStudio", asset.name() + " model import failed", error);
                 runOnUiThread(() -> {
                     TextView label = modelLabels.get(requestCode);
                     if (label != null) label.setText("Failed: " + selectedName + " — " + detail);
@@ -499,6 +530,33 @@ public final class MainActivity extends Activity {
         if (detail.length() == 0) return "Unknown model validation error. Check app log.";
         return detail.toString();
     }
+
+    private void setStatus(String message) {
+        if (status != null) status.setText(message);
+        appendLog(message);
+    }
+
+    private void appendLog(String message) {
+        String entry = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                .format(new java.util.Date()) + "  " + message;
+        android.util.Log.i("FaceSwapStudio", entry);
+        if (diagnosticLog.length() > 12000) {
+            diagnosticLog.delete(0, diagnosticLog.length() - 9000);
+        }
+        diagnosticLog.append(entry).append('\n');
+        if (logView != null) logView.setText(diagnosticLog.toString());
+    }
+
+    private void copyDiagnosticLogs() {
+        String content = diagnosticLog.length() == 0
+                ? "No diagnostic events recorded yet." : diagnosticLog.toString();
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("FaceSwap Studio diagnostic logs", content));
+            setStatus("Diagnostic logs copied to clipboard.");
+        } else {
+            setStatus("Could not access the clipboard. Select and copy the log text manually.");
+        }
     }
 
     private Bitmap decodePreview(Uri uri) throws Exception {
