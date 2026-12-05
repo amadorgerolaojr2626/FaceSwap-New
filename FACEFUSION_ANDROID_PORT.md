@@ -12,7 +12,7 @@
 This is a native Android port of the same model pipeline, not a claim that the desktop Python app can run unchanged as an APK.
 
 1. Inspect the pinned FaceFusion 3.9.2 source for the exact detector, face recognizer, landmark template, crop/warp, normalization, and swapper tensor contracts.
-2. Implement matching face detection and five-point landmark handling. (The exact FaceFusion ArcFace 112 v2 and INSwapper 128 templates and a portable least-squares five-point similarity-transform helper are now added. The detector and landmark model that supply the five points are still missing.)
+2. Implement matching face detection and five-point landmark handling. (The exact FaceFusion ArcFace 112 v2 and INSwapper 128 templates and a portable least-squares five-point similarity-transform helper are now added. The detector inference boundary and SCRFD five-point output decoder are now implemented; actual model validation and image resizing remain.)
 3. Implement the matching ArcFace recognizer and embedding normalization. (Preprocessing and an ONNX inference runner are now present; alignment and validation against the original model remain.)
 4. Load the original INSwapper ONNX graph and extract/use its trained EMAP matrix exactly as the upstream implementation does. Never replace it with an identity matrix or an unrelated embedding converter.
 5. Match FaceFusion's 128x128 swapper input preprocessing and output interpretation.
@@ -34,7 +34,7 @@ Require users to have permission from everyone depicted. Do not build features f
 
 ## Current status
 
-The repository contains the Android app shell, ONNX Runtime dependency, INSwapper inference boundary, EMAP extraction/preparation helpers, and ArcFace preprocessing/inference boundary. The face detector and five-point landmark model are not connected yet. A portable landmark transform helper exists, but OpenCV-equivalent image warping, the end-to-end pipeline, and compositing are still missing. Actual model files are still needed to verify graph signatures and outputs. No complete face swap can be run yet.
+The repository contains the Android app shell, ONNX Runtime dependency, INSwapper inference boundary, EMAP extraction/preparation helpers, and ArcFace preprocessing/inference boundary. SCRFD input preprocessing, ONNX inference, and five-point output decoding are now present as separate components; they are not yet wired into a complete image-processing flow. A portable landmark transform helper exists, but OpenCV-equivalent image warping, the end-to-end pipeline, and compositing are still missing. Actual model files are still needed to verify graph signatures and outputs. No complete face swap can be run yet.
 
 
 ## SCRFD detector decoding foundation
@@ -42,5 +42,7 @@ The repository contains the Android app shell, ONNX Runtime dependency, INSwappe
 - Added `ScrfdOutputDecoder.java` for FaceFusion's SCRFD output convention: three score maps (strides 8/16/32), then three box-distance maps, then three five-point landmark-distance maps.
 - Anchor traversal follows FaceFusion's `create_static_anchors` ordering; decoded coordinates are scaled back from the resized detector frame.
 - Added unit tests for output ordering, coordinate decoding, and malformed tensor lengths.
-- This is only the output decoder. The app still needs to inspect the actual `scrfd_2.5g.onnx` model's input/output names and tensor shapes, implement FaceFusion-compatible image resize/padding/normalization, run ONNX inference, and apply non-maximum suppression. No detector model weights were downloaded or bundled.
+- Added SCRFD input preparation: RGB-to-NCHW, bottom/right padding, and FaceFusion [-1,1] normalization. The caller must supply an aspect-ratio-preserving resized frame; Android resize interpolation has not been proven pixel-identical to OpenCV INTER_AREA.
+- Added an ONNX Runtime runner that checks the fixed input tensor and nine FLOAT outputs, then flattens outputs in graph order. The decoder checks expected element counts for configured detector dimensions and maps coordinates to original-frame dimensions.
+- No model weights were downloaded or bundled. Actual graph output order/shapes still need to be checked against the exact SCRFD asset, and this code has not been built or run on-device.
 - The source repository identifies SCRFD as InsightFace, non-commercial. Check the exact model asset license and terms before distributing an app that includes it.
