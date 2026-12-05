@@ -42,7 +42,7 @@ public class ScrfdOutputDecoderTest {
             outputs[i] = new float[1];
         }
         try {
-            ScrfdOutputDecoder.decode(outputs, 32, 32, 32, 32, 0.5f);
+            ScrfdOutputDecoder.decode(outputs, 32, 32, 32, 32, 32, 32, 0.5f);
         } catch (IllegalArgumentException expected) {
             return;
         }
