@@ -697,22 +697,33 @@ public final class MainActivity extends Activity {
         final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
         final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
         swapButton.setEnabled(false);
-        setStatus("Running FaceFusion ArcFace + INSwapper locally. This may take a while…");
+        java.io.File landmarkFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
+        final boolean use68 = landmarkFile.isFile();
+        setStatus(use68 ? "Running 2DFAN4 68-point landmarks, then FaceFusion swap locally…" : "2DFAN4 is not installed; using the existing five-point fallback…");
         modelExecutor.execute(() -> {
             try (com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner arcFace =
                          new com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner(arcFaceFile.getAbsolutePath());
                  com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner swapper =
-                         new com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner(swapperFile.getAbsolutePath())) {
-                float[] emap = com.rate5.faceswapstudio.facefusion.OnnxLastFloatInitializerReader
-                        .extractInSwapperEmap(swapperFile);
-                Bitmap composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline
-                        .swapSelectedTargetFaceAndComposite(source, sourceFace, target, targetFace,
-                                arcFace, swapper, emap, 0.5f, 12);
+                         new com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner(swapperFile.getAbsolutePath());
+                 com.rate5.faceswapstudio.facefusion.TwoDfan4OnnxRunner landmarker = use68
+                         ? new com.rate5.faceswapstudio.facefusion.TwoDfan4OnnxRunner(landmarkFile.getAbsolutePath()) : null) {
+                float[] emap = com.rate5.faceswapstudio.facefusion.OnnxLastFloatInitializerReader.extractInSwapperEmap(swapperFile);
+                Bitmap composed;
+                if (use68) {
+                    com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result s68 = com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.detect(source, sourceFace, landmarker);
+                    com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result t68 = com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.detect(target, targetFace, landmarker);
+                    if (s68.confidence < 0.35f || t68.confidence < 0.35f) throw new IllegalStateException("2DFAN4 landmark confidence is too low; check face visibility/angle or remove the optional model to use five-point fallback.");
+                    composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                            source, sourceFace, s68.pointsXY, target, targetFace, t68.pointsXY, arcFace, swapper, emap, 0.5f, 12);
+                } else {
+                    composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                            source, sourceFace, target, targetFace, arcFace, swapper, emap, 0.5f, 12);
+                }
                 runOnUiThread(() -> {
                     resultBitmap = composed;
                     resultPreview.setImageBitmap(composed);
                     saveButton.setEnabled(true);
-                    setStatus("Still-image swap finished on this device. Review the result before saving.");
+                    use68 ? setStatus("68-point assisted still-image swap finished. Review alignment and mask before saving.") : setStatus("Still-image swap finished with five-point fallback. Review before saving.");
                     updateControls();
                 });
             } catch (Exception error) {

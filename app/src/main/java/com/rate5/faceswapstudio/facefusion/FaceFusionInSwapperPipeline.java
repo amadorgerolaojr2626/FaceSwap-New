@@ -1,77 +1,29 @@
 package com.rate5.faceswapstudio.facefusion;
-
 import android.graphics.Bitmap;
-
-/**
- * Runs the FaceFusion still-image INSwapper stages after face detection.
- *
- * Face selection is explicit: the caller passes the chosen source and target
- * SCRFD detections. The method returns only the generated 128x128 NCHW crop;
- * it does not paste the result into the target image.
- */
+/** FaceFusion still-image INSwapper stages and selected-face compositing. */
 public final class FaceFusionInSwapperPipeline {
-    private FaceFusionInSwapperPipeline() { }
-
-    /**
-     * Runs the still-image swap and composites the generated crop back onto
-     * the target. The caller must have already selected a consenting subject.
-     */
-    public static Bitmap swapSelectedTargetFaceAndComposite(
-            Bitmap sourceImage,
-            ScrfdOutputDecoder.Detection sourceFace,
-            Bitmap targetImage,
-            ScrfdOutputDecoder.Detection targetFace,
-            ArcFaceOnnxRunner arcFaceRunner,
-            InSwapperOnnxRunner inSwapperRunner,
-            float[] emap,
-            float faceSwapperWeight,
-            int featherPixels) throws Exception {
-        float[] generated = swapSelectedTargetFace(sourceImage, sourceFace, targetImage,
-                targetFace, arcFaceRunner, inSwapperRunner, emap, faceSwapperWeight);
-        double[] targetToCrop = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
-                targetFace.landmarks, FaceLandmarkAlignment.Template.ARCFACE_128);
-        return FaceFusionPasteBack.compose(targetImage, generated, targetToCrop,
-                128, featherPixels, targetFace.landmarks);
-    }
-
-    public static float[] swapSelectedTargetFace(
-            Bitmap sourceImage,
-            ScrfdOutputDecoder.Detection sourceFace,
-            Bitmap targetImage,
-            ScrfdOutputDecoder.Detection targetFace,
-            ArcFaceOnnxRunner arcFaceRunner,
-            InSwapperOnnxRunner inSwapperRunner,
-            float[] emap,
-            float faceSwapperWeight) throws Exception {
-        if (sourceImage == null || targetImage == null
-                || sourceFace == null || targetFace == null
-                || arcFaceRunner == null || inSwapperRunner == null) {
-            throw new IllegalArgumentException("Images, selected detections, and both model runners are required.");
-        }
-
-        // FaceFusion obtains embeddings from the five-point aligned 112x112 crops.
-        int[] source112 = FaceFusionBitmapWarper.warpToArgbPixels(
-                sourceImage, sourceFace.landmarks,
-                FaceLandmarkAlignment.Template.ARCFACE_112_V2);
-        int[] target112 = FaceFusionBitmapWarper.warpToArgbPixels(
-                targetImage, targetFace.landmarks,
-                FaceLandmarkAlignment.Template.ARCFACE_112_V2);
-        float[] sourceArcFace = arcFaceRunner.run(
-                ArcFaceEmbeddingPreprocessor.prepareNchwRgb(source112));
-        float[] targetArcFace = arcFaceRunner.run(
-                ArcFaceEmbeddingPreprocessor.prepareNchwRgb(target112));
-
-        // Project source embedding with the exact model EMAP and apply FaceFusion balancing.
-        float[] projectedSource = InSwapperEmbeddingPreprocessor.prepareSourceEmbedding(
-                sourceArcFace, emap);
-        float[] balancedSource = InSwapperEmbeddingPreprocessor.balanceSourceEmbedding(
-                projectedSource, targetArcFace, faceSwapperWeight);
-
-        // FaceFusion INSwapper target tensor uses the 128x128 template and RGB [0,1].
-        int[] target128 = FaceFusionBitmapWarper.warpToArgbPixels(
-                targetImage, targetFace.landmarks,
-                FaceLandmarkAlignment.Template.ARCFACE_128);
-        float[] targetCrop = InSwapperCropPreprocessor.prepareTargetNchwRgb(target128);
-        return inSwapperRunner.run(balancedSource, targetCrop);
-    }
+ private FaceFusionInSwapperPipeline(){}
+ public static Bitmap swapSelectedTargetFaceAndComposite(Bitmap source,ScrfdOutputDecoder.Detection sf,Bitmap target,ScrfdOutputDecoder.Detection tf,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight,int feather)throws Exception{
+  float[] generated=swapSelectedTargetFace(source,sf.landmarks,target,tf.landmarks,arc,swap,emap,weight);
+  double[] transform=FaceLandmarkAlignment.estimateSimilarityTransformRansac(tf.landmarks,FaceLandmarkAlignment.Template.ARCFACE_128);
+  return FaceFusionPasteBack.compose(target,generated,transform,128,feather,tf.landmarks);
+ }
+ public static Bitmap swapSelectedTargetFaceAndComposite(Bitmap source,ScrfdOutputDecoder.Detection sf,float[] s68,Bitmap target,ScrfdOutputDecoder.Detection tf,float[] t68,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight,int feather)throws Exception{
+  float[] s5=TwoDfan4Landmarker.toFivePoints(s68),t5=TwoDfan4Landmarker.toFivePoints(t68);
+  float[] generated=swapSelectedTargetFace(source,s5,target,t5,arc,swap,emap,weight);
+  double[] transform=FaceLandmarkAlignment.estimateSimilarityTransformRansac(t5,FaceLandmarkAlignment.Template.ARCFACE_128);
+  return FaceFusionPasteBack.compose(target,generated,transform,128,feather,tf.landmarks);
+ }
+ public static float[] swapSelectedTargetFace(Bitmap source,ScrfdOutputDecoder.Detection sf,Bitmap target,ScrfdOutputDecoder.Detection tf,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight)throws Exception{
+  if(sf==null||tf==null)throw new IllegalArgumentException("Selected source and target faces are required.");
+  return swapSelectedTargetFace(source,sf.landmarks,target,tf.landmarks,arc,swap,emap,weight);
+ }
+ private static float[] swapSelectedTargetFace(Bitmap source,float[] s5,Bitmap target,float[] t5,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight)throws Exception{
+  if(source==null||target==null||s5==null||t5==null||arc==null||swap==null)throw new IllegalArgumentException("Images, landmarks, and both model runners are required.");
+  int[] s112=FaceFusionBitmapWarper.warpToArgbPixels(source,s5,FaceLandmarkAlignment.Template.ARCFACE_112_V2),t112=FaceFusionBitmapWarper.warpToArgbPixels(target,t5,FaceLandmarkAlignment.Template.ARCFACE_112_V2);
+  float[] se=arc.run(ArcFaceEmbeddingPreprocessor.prepareNchwRgb(s112)),te=arc.run(ArcFaceEmbeddingPreprocessor.prepareNchwRgb(t112));
+  float[] projected=InSwapperEmbeddingPreprocessor.prepareSourceEmbedding(se,emap),balanced=InSwapperEmbeddingPreprocessor.balanceSourceEmbedding(projected,te,weight);
+  int[] t128=FaceFusionBitmapWarper.warpToArgbPixels(target,t5,FaceLandmarkAlignment.Template.ARCFACE_128);
+  return swap.run(balanced,InSwapperCropPreprocessor.prepareTargetNchwRgb(t128));
+ }
 }
