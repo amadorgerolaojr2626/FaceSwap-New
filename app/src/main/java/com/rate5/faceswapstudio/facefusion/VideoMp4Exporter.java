@@ -172,10 +172,13 @@ public final class VideoMp4Exporter {
         if (image == null) throw new IllegalStateException("Encoder did not provide a flexible YUV input image.");
         try {
             writeBitmapAsYuv420(bitmap, image);
+            // Submit the input while its Image is still open. Closing the Image
+            // before queueInputBuffer can release the backing storage on some
+            // vendor codecs, resulting in an MP4 containing a track but no frames.
+            codec.queueInputBuffer(index, 0, 0, ptsUs, 0);
         } finally {
             image.close();
         }
-        codec.queueInputBuffer(index, 0, 0, ptsUs, 0);
     }
 
     private static void queueEndOfStream(MediaCodec codec) throws Exception {
