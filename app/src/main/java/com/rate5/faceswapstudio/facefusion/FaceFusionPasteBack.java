@@ -187,7 +187,9 @@ public final class FaceFusionPasteBack {
         }
         double edge = Math.min(Math.min(px - (center - halfWidth),
                 (center + halfWidth) - px), Math.min(py - 2.0, 125.0 - py));
-        double feather = Math.max(1.0, featherPixels * scale);
+        // Keep only a narrow anti-alias transition. The previous full feather width
+        // softened the whole face boundary and made the pasted mask look blurry.
+        double feather = Math.max(1.0, featherPixels * scale * 0.55);
         return smoothstep(0.0, feather, edge);
     }
 
