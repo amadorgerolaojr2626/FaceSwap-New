@@ -123,10 +123,17 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
             throw new IllegalArgumentException("SCRFD input '" + entry.getKey() + "' must use FLOAT data.");
         }
         long[] shape = info.getShape();
-        long[] expected = {1, 3, height, width};
-        if (!java.util.Arrays.equals(shape, expected)) {
+        // SCRFD exports commonly declare dynamic spatial dimensions (-1).
+        // The runner still supplies the configured concrete 640x640 tensor.
+        boolean validShape = shape.length == 4
+                && shape[0] == 1
+                && shape[1] == 3
+                && (shape[2] == -1 || shape[2] == height)
+                && (shape[3] == -1 || shape[3] == width);
+        if (!validShape) {
             throw new IllegalArgumentException("SCRFD input '" + entry.getKey()
-                    + "' shape does not match configured detector size: "
+                    + "' must be [1,3," + height + "," + width
+                    + "] or use dynamic spatial dimensions; found "
                     + java.util.Arrays.toString(shape));
         }
         return entry.getKey();
