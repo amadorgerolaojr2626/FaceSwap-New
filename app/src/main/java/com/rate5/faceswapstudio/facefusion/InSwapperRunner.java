@@ -61,8 +61,10 @@ public final class InSwapperRunner implements AutoCloseable {
                 if (result.size() < 1) {
                     throw new IllegalStateException("INSwapper returned no output tensor.");
                 }
-                OnnxValue value = result.get(0).orElseThrow(
-                        () -> new IllegalStateException("INSwapper output is empty."));
+                OnnxValue value = result.get(0);
+                if (value == null) {
+                    throw new IllegalStateException("INSwapper output is empty.");
+                }
                 Object raw = value.getValue();
                 if (!(raw instanceof float[][][][])) {
                     throw new IllegalStateException(
