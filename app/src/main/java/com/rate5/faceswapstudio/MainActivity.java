@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_SCRFD_MODEL = 4203;
     private static final int REQUEST_ARCFACE_MODEL = 4204;
     private static final int REQUEST_INSWAPPER_MODEL = 4205;
+    private static final int REQUEST_SAVE_RESULT = 4206;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
@@ -59,6 +60,10 @@ public final class MainActivity extends Activity {
     private Button detectButton;
     private Button chooseSourceFaceButton;
     private Button chooseTargetFaceButton;
+    private Button swapButton;
+    private Button saveButton;
+    private ImageView resultPreview;
+    private Bitmap resultBitmap;
     private CheckBox consent;
 
     @Override
@@ -134,6 +139,20 @@ public final class MainActivity extends Activity {
         chooseTargetFaceButton.setEnabled(false);
         chooseTargetFaceButton.setOnClickListener(view -> showFaceChoices(false));
         root.addView(chooseTargetFaceButton, matchWrap());
+        swapButton = new Button(this);
+        swapButton.setText("Swap selected faces");
+        swapButton.setEnabled(false);
+        swapButton.setOnClickListener(view -> runSelectedFaceSwap());
+        root.addView(swapButton, matchWrap());
+
+        root.addView(sectionTitle("5. Result"));
+        resultPreview = previewView();
+        root.addView(resultPreview, previewParams());
+        saveButton = new Button(this);
+        saveButton.setText("Save result image");
+        saveButton.setEnabled(false);
+        saveButton.setOnClickListener(view -> chooseSaveLocation());
+        root.addView(saveButton, matchWrap());
 
         status = label("Select both images and acknowledge permission. Model setup is still in progress.");
         LinearLayout.LayoutParams statusParams = matchWrap();
@@ -166,6 +185,10 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (requestCode == REQUEST_SAVE_RESULT) {
+            saveResultToUri(uri);
+            return;
+        }
         if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
                 || requestCode == REQUEST_INSWAPPER_MODEL) {
             installModel(uri, requestCode);
@@ -183,6 +206,9 @@ public final class MainActivity extends Activity {
             if (requestCode == REQUEST_SOURCE_IMAGE) {
                 sourceUri = uri;
                 sourceBitmap = null;
+                resultBitmap = null;
+                resultPreview.setImageDrawable(null);
+                saveButton.setEnabled(false);
                 sourceFaces.clear();
                 selectedSourceFace = -1;
                 sourcePreview.setImageBitmap(preview);
@@ -190,6 +216,9 @@ public final class MainActivity extends Activity {
             } else if (requestCode == REQUEST_TARGET_IMAGE) {
                 targetUri = uri;
                 targetBitmap = null;
+                resultBitmap = null;
+                resultPreview.setImageDrawable(null);
+                saveButton.setEnabled(false);
                 targetFaces.clear();
                 selectedTargetFace = -1;
                 targetPreview.setImageBitmap(preview);
@@ -295,10 +324,77 @@ public final class MainActivity extends Activity {
                                 selectedTargetFace = which;
                                 status.setText("Target face " + (which + 1) + " selected.");
                             }
+                            updateControls();
                             dialog.dismiss();
                         })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void runSelectedFaceSwap() {
+        if (!consent.isChecked() || sourceBitmap == null || targetBitmap == null
+                || selectedSourceFace < 0 || selectedTargetFace < 0) return;
+        java.io.File arcFaceFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
+        java.io.File swapperFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        if (!arcFaceFile.isFile() || !swapperFile.isFile()) {
+            status.setText("Install and validate the ArcFace and INSwapper models first.");
+            return;
+        }
+        final Bitmap source = sourceBitmap;
+        final Bitmap target = targetBitmap;
+        final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
+        final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
+        swapButton.setEnabled(false);
+        status.setText("Running FaceFusion ArcFace + INSwapper locally. This may take a while…");
+        modelExecutor.execute(() -> {
+            try (com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner arcFace =
+                         new com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner(arcFaceFile.getAbsolutePath());
+                 com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner swapper =
+                         new com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner(swapperFile.getAbsolutePath())) {
+                float[] emap = com.rate5.faceswapstudio.facefusion.OnnxLastFloatInitializerReader
+                        .extractInSwapperEmap(swapperFile);
+                Bitmap composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline
+                        .swapSelectedTargetFaceAndComposite(source, sourceFace, target, targetFace,
+                                arcFace, swapper, emap, 0.5f, 12);
+                runOnUiThread(() -> {
+                    resultBitmap = composed;
+                    resultPreview.setImageBitmap(composed);
+                    saveButton.setEnabled(true);
+                    status.setText("Still-image swap finished on this device. Review the result before saving.");
+                    updateControls();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    status.setText("Face swap failed: " + error.getClass().getSimpleName()
+                            + ": " + error.getMessage());
+                    updateControls();
+                });
+            }
+        });
+    }
+
+    private void chooseSaveLocation() {
+        if (resultBitmap == null) return;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/png");
+        intent.putExtra(Intent.EXTRA_TITLE, "FaceSwapStudio-result.png");
+        startActivityForResult(intent, REQUEST_SAVE_RESULT);
+    }
+
+    private void saveResultToUri(Uri uri) {
+        if (resultBitmap == null || uri == null) return;
+        try (java.io.OutputStream output = getContentResolver().openOutputStream(uri)) {
+            if (output == null) throw new IllegalStateException("Could not open destination file.");
+            if (!resultBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                throw new IllegalStateException("PNG encoding failed.");
+            }
+            status.setText("Result saved. Make sure sharing or publishing it is consistent with everyone's permission.");
+        } catch (Exception error) {
+            status.setText("Could not save result: " + error.getMessage());
+        }
     }
 
     private void addModelButton(LinearLayout root, String title, int requestCode) {
@@ -379,6 +475,17 @@ public final class MainActivity extends Activity {
             chooseSourceFaceButton.setEnabled(!sourceFaces.isEmpty());
             chooseTargetFaceButton.setEnabled(!targetFaces.isEmpty());
         }
+        java.io.File arcFace = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
+        java.io.File swapper = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        boolean modelsReady = detector.isFile() && arcFace.isFile() && swapper.isFile();
+        boolean facesSelected = selectedSourceFace >= 0 && selectedTargetFace >= 0;
+        if (swapButton != null) {
+            swapButton.setEnabled(allowed && modelsReady && facesSelected
+                    && sourceBitmap != null && targetBitmap != null);
+        }
+        if (saveButton != null) saveButton.setEnabled(resultBitmap != null);
     }
 
     private TextView sectionTitle(String text) {
