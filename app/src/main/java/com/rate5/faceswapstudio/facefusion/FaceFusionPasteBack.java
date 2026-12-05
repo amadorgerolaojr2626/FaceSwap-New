@@ -6,9 +6,9 @@ import android.graphics.Bitmap;
  * Converts FaceFusion INSwapper RGB NCHW output to an image and pastes it back
  * through the inverse five-point alignment transform.
  *
- * The soft rectangular edge mask is a conservative portable fallback. It is
- * not FaceFusion's full configurable mask stack or an OpenCV pixel-identical
- * implementation.
+ * Uses a soft elliptical face mask instead of a rectangular crop mask,
+ * reducing visible square edges around the forehead, cheeks, temples and jaw.
+ * This is a portable fallback, not FaceFusion's full occlusion-aware mask stack.
  */
 public final class FaceFusionPasteBack {
     private FaceFusionPasteBack() { }
@@ -69,8 +69,21 @@ public final class FaceFusionPasteBack {
                 if (cropX < 0 || cropY < 0 || cropX >= cropSize || cropY >= cropSize) {
                     continue;
                 }
-                double edge = Math.min(Math.min(cropX, cropY),
-                        Math.min(cropSize - 1.0 - cropX, cropSize - 1.0 - cropY));
+                // Elliptical mask follows the overall face shape. A rectangular
+                // mask also pastes background from the aligned crop, producing
+                // visible patches around the hairline, cheeks and jaw.
+                double centerX = (cropSize - 1.0) * 0.5;
+                double centerY = (cropSize - 1.0) * 0.5;
+                double radiusX = cropSize * 0.485;
+                double radiusY = cropSize * 0.485;
+                double nx = (cropX - centerX) / radiusX;
+                double ny = (cropY - centerY) / radiusY;
+                double radial = Math.sqrt(nx * nx + ny * ny);
+                if (radial >= 1.0) continue;
+
+                // Convert normalized ellipse distance to an approximate pixel
+                // distance so feather width behaves consistently on both axes.
+                double edge = (1.0 - radial) * Math.min(radiusX, radiusY);
                 double alpha = smoothstep(0.0, featherPixels, edge);
                 if (alpha <= 0.0) continue;
 
