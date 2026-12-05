@@ -2,51 +2,52 @@ package com.rate5.faceswapstudio;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
-import ai.onnxruntime.NodeInfo;
-import ai.onnxruntime.OnnxJavaType;
-import ai.onnxruntime.OrtEnvironment;
-import ai.onnxruntime.OrtSession;
-import ai.onnxruntime.TensorInfo;
-
-import com.rate5.faceswapstudio.facefusion.FaceFusionModelContract;
-import com.rate5.faceswapstudio.facefusion.OnnxLastFloatInitializerReader;
-
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.Arrays;
-import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
- * FaceSwap Studio foundation. This screen imports and inspects a user-provided
- * ONNX model locally; it does not perform a face swap yet.
+ * Local-only image selection screen for the FaceFusion Android port.
+ * Detection and swapping remain unavailable until the exact model assets
+ * are installed and validated on-device.
  */
 public final class MainActivity extends Activity {
-    private static final int REQUEST_MODEL = 4102;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private static final int REQUEST_SOURCE_IMAGE = 4201;
+    private static final int REQUEST_TARGET_IMAGE = 4202;
+    private static final int PREVIEW_MAX_EDGE = 960;
+
+    private Uri sourceUri;
+    private Uri targetUri;
+    private ImageView sourcePreview;
+    private ImageView targetPreview;
+    private TextView sourceLabel;
+    private TextView targetLabel;
     private TextView status;
-    private Button inspectButton;
-    private volatile File selectedModel;
-    private volatile boolean consentAcknowledged;
+    private Button chooseSourceButton;
+    private Button chooseTargetButton;
+    private Button detectButton;
+    private CheckBox consent;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(28, 42, 28, 28);
+        root.setPadding(dp(20), dp(28), dp(20), dp(28));
+        scroll.addView(root);
 
         TextView title = new TextView(this);
         title.setText("FaceSwap Studio");
@@ -55,178 +56,175 @@ public final class MainActivity extends Activity {
         root.addView(title, matchWrap());
 
         TextView intro = new TextView(this);
-        intro.setText("FaceFusion 3.9.2 Android foundation\nLocal ONNX model inspection");
-        intro.setTextSize(16);
+        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing");
+        intro.setTextSize(14);
         intro.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams introParams = matchWrap();
-        introParams.topMargin = 18;
+        introParams.topMargin = dp(8);
         root.addView(intro, introParams);
 
-        CheckBox consent = new CheckBox(this);
-        consent.setText("I have permission from everyone whose face appears in the media.");
+        consent = new CheckBox(this);
+        consent.setText("I have permission from everyone whose face appears in both images.");
         consent.setTextSize(14);
         LinearLayout.LayoutParams consentParams = matchWrap();
-        consentParams.topMargin = 24;
+        consentParams.topMargin = dp(20);
         root.addView(consent, consentParams);
+        consent.setOnCheckedChangeListener((button, checked) -> updateControls());
 
-        Button chooseButton = new Button(this);
-        chooseButton.setText("Choose ONNX model");
-        chooseButton.setOnClickListener(view -> chooseModel());
-        LinearLayout.LayoutParams chooseParams = matchWrap();
-        chooseParams.topMargin = 18;
-        root.addView(chooseButton, chooseParams);
+        root.addView(sectionTitle("1. Source face"));
+        sourcePreview = previewView();
+        root.addView(sourcePreview, previewParams());
+        sourceLabel = label("No source image selected.");
+        root.addView(sourceLabel, matchWrap());
+        chooseSourceButton = new Button(this);
+        chooseSourceButton.setText("Choose source image");
+        chooseSourceButton.setOnClickListener(view -> chooseImage(REQUEST_SOURCE_IMAGE));
+        root.addView(chooseSourceButton, matchWrap());
 
-        inspectButton = new Button(this);
-        inspectButton.setText("Inspect model + extract EMAP");
-        inspectButton.setEnabled(false);
-        inspectButton.setOnClickListener(view -> inspectSelectedModel());
-        LinearLayout.LayoutParams inspectParams = matchWrap();
-        inspectParams.topMargin = 8;
-        root.addView(inspectButton, inspectParams);
+        root.addView(sectionTitle("2. Target image"));
+        targetPreview = previewView();
+        root.addView(targetPreview, previewParams());
+        targetLabel = label("No target image selected.");
+        root.addView(targetLabel, matchWrap());
+        chooseTargetButton = new Button(this);
+        chooseTargetButton.setText("Choose target image");
+        chooseTargetButton.setOnClickListener(view -> chooseImage(REQUEST_TARGET_IMAGE));
+        root.addView(chooseTargetButton, matchWrap());
 
-        status = new TextView(this);
-        status.setText("No model selected. Choose a model file you are authorized to use.");
-        status.setTextSize(13);
+        root.addView(sectionTitle("3. Face selection and swap"));
+        detectButton = new Button(this);
+        detectButton.setText("Detect faces");
+        detectButton.setEnabled(false);
+        detectButton.setOnClickListener(view -> status.setText(
+                "Face detection is not ready yet. The exact SCRFD, ArcFace, and INSwapper model assets must be installed and validated first."));
+        root.addView(detectButton, matchWrap());
+
+        status = label("Select both images and acknowledge permission. Model setup is still in progress.");
         LinearLayout.LayoutParams statusParams = matchWrap();
-        statusParams.topMargin = 22;
+        statusParams.topMargin = dp(14);
         root.addView(status, statusParams);
 
-        TextView note = new TextView(this);
-        note.setText("Model files stay on this device during inspection. The app manifest does not request internet access. Only use face media with permission; this app is not for non-consensual intimate imagery or explicit sexual face swaps. The checkbox is an acknowledgement, not proof of consent.");
-        note.setTextSize(12);
-        LinearLayout.LayoutParams noteParams = matchWrap();
-        noteParams.topMargin = 24;
-        root.addView(note, noteParams);
+        TextView privacy = label("Privacy: images are selected through Android's document picker and are processed locally. This app does not request internet access. Use only consensual, non-explicit face swaps. The checkbox is an acknowledgement, not proof of consent.");
+        LinearLayout.LayoutParams privacyParams = matchWrap();
+        privacyParams.topMargin = dp(22);
+        root.addView(privacy, privacyParams);
 
-        consent.setOnCheckedChangeListener((button, checked) -> {
-            consentAcknowledged = checked;
-            chooseButton.setEnabled(checked);
-            inspectButton.setEnabled(checked && selectedModel != null);
-        });
-        chooseButton.setEnabled(false);
-        setContentView(root);
+        setContentView(scroll);
+        updateControls();
     }
 
-    private LinearLayout.LayoutParams matchWrap() {
-        return new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-    }
-
-    private void chooseModel() {
+    private void chooseImage(int requestCode) {
+        if (consent == null || !consent.isChecked()) {
+            status.setText("Please acknowledge that you have permission from everyone shown before selecting media.");
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_TITLE, "Select FaceFusion ONNX model");
-        startActivityForResult(intent, REQUEST_MODEL);
+        intent.setType("image/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, requestCode);
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_MODEL || resultCode != RESULT_OK || data == null) {
-            return;
-        }
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
-        if (uri == null) return;
-
-        status.setText("Copying selected model into private app storage…");
-        inspectButton.setEnabled(false);
-        executor.execute(() -> {
-            try {
-                File modelFile = new File(getCacheDir(), "selected_facefusion_model.onnx");
-                try (InputStream input = getContentResolver().openInputStream(uri);
-                     FileOutputStream output = new FileOutputStream(modelFile)) {
-                    if (input == null) throw new IllegalStateException("Could not open selected file.");
-                    byte[] buffer = new byte[1024 * 1024];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        output.write(buffer, 0, count);
-                    }
-                    output.getFD().sync();
-                }
-                selectedModel = modelFile;
-                runOnUiThread(() -> {
-                    status.setText("Model copied locally (" + modelFile.length()
-                            + " bytes). Ready to inspect its ONNX graph.");
-                    inspectButton.setEnabled(consentAcknowledged);
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> status.setText("Model import failed: " + error.getMessage()));
-            }
-        });
-    }
-
-    private void inspectSelectedModel() {
-        if (!consentAcknowledged || selectedModel == null || !selectedModel.isFile()) return;
-        inspectButton.setEnabled(false);
-        status.setText("Inspecting ONNX graph on-device…");
-        executor.execute(() -> {
-            try (OrtSession.SessionOptions options = new OrtSession.SessionOptions();
-                 OrtSession session = OrtEnvironment.getEnvironment()
-                         .createSession(selectedModel.getAbsolutePath(), options)) {
-                StringBuilder report = new StringBuilder();
-                Map<String, long[]> inputShapes = collectShapes(session.getInputInfo());
-                Map<String, long[]> outputShapes = collectShapes(session.getOutputInfo());
-                report.append("ONNX model loaded successfully.\n\nINPUTS\n");
-                appendNodes(report, session.getInputInfo());
-                report.append("\nOUTPUTS\n");
-                appendNodes(report, session.getOutputInfo());
-                report.append("\n\nMODEL SIGNATURE\n");
-                report.append(FaceFusionModelContract.classify(inputShapes, outputShapes));
-                report.append("\n\nSignature matching is a preliminary check only; it does not run a swap.");
-                report.append("\n\nFACEFUSION EMAP INITIALIZER\\n");
-                try {
-                    float[] emap = OnnxLastFloatInitializerReader.extractInSwapperEmap(selectedModel);
-                    report.append("Extracted final 512 x 512 FLOAT initializer locally (")
-                            .append(emap.length).append(" values).");
-                } catch (Exception emapError) {
-                    report.append("EMAP extraction not verified: ")
-                            .append(emapError.getMessage())
-                            .append("\nThe selected file may not be the expected INSwapper model, ") 
-                            .append("or its initializer may use an unsupported ONNX storage format.");
-                }
-                runOnUiThread(() -> status.setText(report.toString()));
-            } catch (Exception error) {
-                runOnUiThread(() -> status.setText(
-                        "ONNX inspection failed: " + error.getClass().getSimpleName()
-                                + ": " + error.getMessage()
-                                + "\nThe selected model may be unsupported or incomplete."));
-            } finally {
-                runOnUiThread(() -> inspectButton.setEnabled(true));
-            }
-        });
-    }
-
-    private static Map<String, long[]> collectShapes(Map<String, NodeInfo> nodes) {
-        java.util.HashMap<String, long[]> shapes = new java.util.HashMap<>();
-        for (Map.Entry<String, NodeInfo> entry : nodes.entrySet()) {
-            Object info = entry.getValue().getInfo();
-            if (info instanceof TensorInfo) {
-                shapes.put(entry.getKey(), ((TensorInfo) info).getShape());
-            }
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            // Some document providers grant only a temporary read permission.
         }
-        return shapes;
-    }
 
-    private static void appendNodes(StringBuilder report, Map<String, NodeInfo> nodes) {
-        for (Map.Entry<String, NodeInfo> entry : nodes.entrySet()) {
-            report.append(entry.getKey()).append(": ");
-            Object info = entry.getValue().getInfo();
-            if (info instanceof TensorInfo) {
-                TensorInfo tensor = (TensorInfo) info;
-                OnnxJavaType type = tensor.type;
-                report.append(type).append(" ").append(Arrays.toString(tensor.getShape()));
+        try {
+            Bitmap preview = decodePreview(uri);
+            if (requestCode == REQUEST_SOURCE_IMAGE) {
+                sourceUri = uri;
+                sourcePreview.setImageBitmap(preview);
+                sourceLabel.setText("Source image selected.");
+            } else if (requestCode == REQUEST_TARGET_IMAGE) {
+                targetUri = uri;
+                targetPreview.setImageBitmap(preview);
+                targetLabel.setText("Target image selected.");
             } else {
-                report.append(info.getClass().getSimpleName());
+                return;
             }
-            report.append('\n');
+            status.setText("Image selected locally. Face detection and model inference are not enabled yet.");
+            updateControls();
+        } catch (Exception error) {
+            status.setText("Could not open image: " + error.getMessage());
         }
     }
 
-    @Override
-    protected void onDestroy() {
-        executor.shutdown();
-        super.onDestroy();
+    private Bitmap decodePreview(Uri uri) throws Exception {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IllegalStateException("Image provider returned no data.");
+            BitmapFactory.decodeStream(input, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw new IllegalArgumentException("Selected file is not a readable image.");
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = 1;
+        while (Math.max(bounds.outWidth / options.inSampleSize,
+                bounds.outHeight / options.inSampleSize) > PREVIEW_MAX_EDGE) {
+            options.inSampleSize *= 2;
+        }
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IllegalStateException("Image provider returned no data.");
+            Bitmap bitmap = BitmapFactory.decodeStream(input, null, options);
+            if (bitmap == null) throw new IllegalArgumentException("Android could not decode this image.");
+            return bitmap;
+        }
+    }
+
+    private void updateControls() {
+        boolean allowed = consent != null && consent.isChecked();
+        chooseSourceButton.setEnabled(allowed);
+        chooseTargetButton.setEnabled(allowed);
+        // Keep disabled until real model loading and face-selection UI are connected.
+        detectButton.setEnabled(false);
+    }
+
+    private TextView sectionTitle(String text) {
+        TextView view = label(text);
+        view.setTextSize(18);
+        view.setPadding(0, dp(22), 0, dp(8));
+        return view;
+    }
+
+    private TextView label(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(13);
+        return view;
+    }
+
+    private ImageView previewView() {
+        ImageView view = new ImageView(this);
+        view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        view.setBackgroundColor(0xffeeeeee);
+        return view;
+    }
+
+    private LinearLayout.LayoutParams previewParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(190));
+        params.topMargin = dp(4);
+        return params;
+    }
+
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 }
