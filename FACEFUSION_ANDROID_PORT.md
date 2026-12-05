@@ -69,3 +69,14 @@ The repository contains the Android app shell, ONNX Runtime dependency, INSwappe
 - The consent acknowledgement gates both image-picker buttons. The UI explicitly explains that the acknowledgement is not proof of consent.
 - The Detect faces button is intentionally disabled. The screen does not fabricate detections or claim a swap is ready: model asset loading, SCRFD inference, face selection UI, and wiring selected image URIs into the on-device pipeline remain to be completed.
 - The image selection stage itself uses Android's document picker and does not require broad media-library permission or internet access.
+
+
+## Local model installation and validation UI
+
+- Added `ModelAssetStore.java` to import three separate user-selected ONNX files into the app's private storage: SCRFD detector, ArcFace recognizer, and INSwapper 128.
+- Each import is copied to a temporary file, opened with ONNX Runtime, checked against the expected tensor contract, SHA-256 hashed, and only then moved into the private model directory. A failed validation does not replace the previous installed model.
+- SCRFD import currently validates the FaceFusion 640x640 input and nine output tensor element counts; ArcFace validates its 112x112 input and 512-D output; INSwapper validates source/target/output tensors and extracts the expected 512x512 final initializer used as EMAP.
+- Added three model-import buttons to the Android screen. The app does not automatically download weights or upload them. The installed SHA-256 is shown after a successful compatibility check.
+- A matching tensor signature and SHA-256 fingerprint do not prove the file is authentic, safe, or from the official publisher. Users must obtain model assets from trusted sources and check each asset's license.
+- The upstream FaceFusion model metadata marks INSwapper 128 and its FP16 variant as InsightFace / Non-Commercial. This is a material restriction; do not distribute or use these weights commercially without appropriate permission. The upstream project and model weights have separate terms.
+- The Detect faces button remains disabled until the installed assets are loaded into the actual still-image flow, face detection is displayed for user selection, and on-device validation is completed.
