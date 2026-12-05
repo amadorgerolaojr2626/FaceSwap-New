@@ -1,0 +1,135 @@
+package com.rate5.faceswapstudio.facefusion;
+
+import ai.onnxruntime.NodeInfo;
+import ai.onnxruntime.OnnxJavaType;
+import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtSession;
+import ai.onnxruntime.TensorInfo;
+
+import java.lang.reflect.Array;
+import java.nio.FloatBuffer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** ONNX Runtime runner for FaceFusion's nine-output SCRFD detector. */
+public final class ScrfdOnnxRunner implements AutoCloseable {
+    private final OrtEnvironment environment;
+    private final OrtSession session;
+    private final int width;
+    private final int height;
+    private final String[] outputNames;
+
+    public ScrfdOnnxRunner(String modelPath, int detectorWidth, int detectorHeight)
+            throws Exception {
+        if (modelPath == null || modelPath.trim().isEmpty()
+                || detectorWidth <= 0 || detectorHeight <= 0
+                || detectorWidth % 32 != 0 || detectorHeight % 32 != 0) {
+            throw new IllegalArgumentException("A model path and detector dimensions divisible by 32 are required.");
+        }
+        width = detectorWidth;
+        height = detectorHeight;
+        environment = OrtEnvironment.getEnvironment();
+        OrtSession.SessionOptions options = new OrtSession.SessionOptions();
+        try {
+            session = environment.createSession(modelPath, options);
+        } finally {
+            options.close();
+        }
+
+        try {
+            validateInput(session.getInputInfo());
+            if (session.getOutputInfo().size() != ScrfdOutputDecoder.OUTPUT_COUNT) {
+                throw new IllegalArgumentException("Expected nine SCRFD outputs; inspect this model's graph.");
+            }
+            outputNames = session.getOutputInfo().keySet().toArray(new String[0]);
+            for (String name : outputNames) {
+                NodeInfo node = session.getOutputInfo().get(name);
+                if (!(node.getInfo() instanceof TensorInfo)
+                        || ((TensorInfo) node.getInfo()).type != OnnxJavaType.FLOAT) {
+                    throw new IllegalArgumentException("SCRFD output '" + name + "' must be a FLOAT tensor.");
+                }
+            }
+        } catch (Exception error) {
+            session.close();
+            throw error;
+        }
+    }
+
+    /** Returns nine flattened outputs in the model's declared output order. */
+    public synchronized float[][] run(float[] detectorInputNchw) throws Exception {
+        int expected = 3 * width * height;
+        if (detectorInputNchw == null || detectorInputNchw.length != expected) {
+            throw new IllegalArgumentException("SCRFD input must contain exactly " + expected + " floats.");
+        }
+        for (float value : detectorInputNchw) {
+            if (!Float.isFinite(value)) {
+                throw new IllegalArgumentException("SCRFD input contains a non-finite value.");
+            }
+        }
+
+        long[] shape = {1, 3, height, width};
+        try (OnnxTensor input = OnnxTensor.createTensor(
+                    environment, FloatBuffer.wrap(detectorInputNchw), shape);
+             OrtSession.Result result = session.run(
+                    Collections.singletonMap("input", input),
+                    new java.util.HashSet<>(java.util.Arrays.asList(outputNames)))) {
+            float[][] outputs = new float[outputNames.length][];
+            for (int i = 0; i < outputNames.length; i++) {
+                Object value = result.get(outputNames[i]).get().getValue();
+                outputs[i] = flatten(value);
+            }
+            return outputs;
+        }
+    }
+
+    private void validateInput(Map<String, NodeInfo> inputs) {
+        NodeInfo node = inputs.get("input");
+        if (node == null || !(node.getInfo() instanceof TensorInfo)) {
+            throw new IllegalArgumentException("SCRFD model must expose an input named 'input'.");
+        }
+        TensorInfo info = (TensorInfo) node.getInfo();
+        if (info.type != OnnxJavaType.FLOAT) {
+            throw new IllegalArgumentException("SCRFD input must use FLOAT data.");
+        }
+        long[] shape = info.getShape();
+        long[] expected = {1, 3, height, width};
+        if (!java.util.Arrays.equals(shape, expected)) {
+            throw new IllegalArgumentException("SCRFD input shape does not match configured detector size: "
+                    + java.util.Arrays.toString(shape));
+        }
+    }
+
+    private static float[] flatten(Object value) {
+        if (value == null || !value.getClass().isArray()) {
+            throw new IllegalArgumentException("SCRFD returned a non-array tensor value.");
+        }
+        List<Float> values = new ArrayList<>();
+        append(value, values);
+        float[] flattened = new float[values.size()];
+        for (int i = 0; i < values.size(); i++) flattened[i] = values.get(i);
+        return flattened;
+    }
+
+    private static void append(Object array, List<Float> output) {
+        int length = Array.getLength(array);
+        for (int i = 0; i < length; i++) {
+            Object item = Array.get(array, i);
+            if (item instanceof Float) {
+                output.add((Float) item);
+            } else if (item != null && item.getClass().isArray()) {
+                append(item, output);
+            } else {
+                throw new IllegalArgumentException("SCRFD returned an unsupported tensor element type.");
+            }
+        }
+    }
+
+    @Override
+    public void close() throws Exception {
+        session.close();
+    }
+}
