@@ -18,10 +18,12 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final float[] emap;
     private final float weight;
     private final int featherPixels;
-    private final float anchorX;
-    private final float anchorY;
-    private final float anchorWidth;
-    private final float anchorHeight;
+    // Smoothed normalized face geometry; updated only after a confident match.
+    private float anchorX;
+    private float anchorY;
+    private float anchorWidth;
+    private float anchorHeight;
+    private static final float TRACK_SMOOTHING = 0.28f;
     private boolean closed;
 
     public VideoFrameSwapProcessor(File detectorModel, File arcFaceModel,
@@ -71,9 +73,12 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         List<ScrfdOutputDecoder.Detection> faces = detector.detect(frame, 0.5f);
         ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
         if (targetFace == null) return null;
-        return FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+        Bitmap result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
                 sourceImage, sourceFace, frame, targetFace,
                 arcFace, swapper, emap, weight, featherPixels);
+        // Follow gradual subject movement while damping detector jitter.
+        updateTrackAnchor(targetFace, frame);
+        return result;
     }
 
     private ScrfdOutputDecoder.Detection chooseTrackedFace(
@@ -96,6 +101,21 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         }
         // Refuse a distant match instead of silently swapping a different person.
         return bestDistance <= 0.22 ? best : null;
+    }
+
+    private void updateTrackAnchor(ScrfdOutputDecoder.Detection face, Bitmap frame) {
+        float nextX = centerX(face) / frame.getWidth();
+        float nextY = centerY(face) / frame.getHeight();
+        float nextWidth = (face.box[2] - face.box[0]) / frame.getWidth();
+        float nextHeight = (face.box[3] - face.box[1]) / frame.getHeight();
+        anchorX = smooth(anchorX, nextX);
+        anchorY = smooth(anchorY, nextY);
+        anchorWidth = smooth(anchorWidth, nextWidth);
+        anchorHeight = smooth(anchorHeight, nextHeight);
+    }
+
+    private static float smooth(float previous, float next) {
+        return previous + TRACK_SMOOTHING * (next - previous);
     }
 
     private static float centerX(ScrfdOutputDecoder.Detection face) {
