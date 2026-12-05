@@ -1,6 +1,8 @@
 package com.rate5.faceswapstudio.facefusion;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -62,8 +64,9 @@ public final class ScrfdOutputDecoder {
             float[] landmarks = requireLength(outputs[level + 6], count * 10, "landmark");
 
             int index = 0;
-            for (int x = 0; x < gridWidth; x++) {
-                for (int y = 0; y < gridHeight; y++) {
+            // SCRFD tensors are flattened in row-major order: y, then x, then anchor.
+            for (int y = 0; y < gridHeight; y++) {
+                for (int x = 0; x < gridWidth; x++) {
                     for (int anchor = 0; anchor < ANCHORS_PER_CELL; anchor++, index++) {
                         float score = scores[index];
                         if (!Float.isFinite(score) || score < scoreThreshold) {
@@ -91,7 +94,36 @@ public final class ScrfdOutputDecoder {
                 }
             }
         }
-        return detections;
+        // Suppress overlapping anchors across pyramid levels (standard SCRFD NMS).
+        Collections.sort(detections, new Comparator<Detection>() {
+            @Override public int compare(Detection left, Detection right) {
+                return Float.compare(right.score, left.score);
+            }
+        });
+        List<Detection> kept = new ArrayList<>();
+        for (Detection candidate : detections) {
+            boolean suppressed = false;
+            for (Detection accepted : kept) {
+                if (intersectionOverUnion(candidate.box, accepted.box) > 0.40f) {
+                    suppressed = true;
+                    break;
+                }
+            }
+            if (!suppressed) kept.add(candidate);
+        }
+        return kept;
+    }
+
+    private static float intersectionOverUnion(float[] a, float[] b) {
+        float left = Math.max(a[0], b[0]);
+        float top = Math.max(a[1], b[1]);
+        float right = Math.min(a[2], b[2]);
+        float bottom = Math.min(a[3], b[3]);
+        float intersection = Math.max(0, right - left) * Math.max(0, bottom - top);
+        float areaA = Math.max(0, a[2] - a[0]) * Math.max(0, a[3] - a[1]);
+        float areaB = Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+        float union = areaA + areaB - intersection;
+        return union <= 0 ? 0 : intersection / union;
     }
 
     private static float[] requireLength(float[] values, int expected, String label) {
