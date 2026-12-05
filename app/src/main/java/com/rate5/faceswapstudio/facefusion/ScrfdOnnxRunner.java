@@ -46,11 +46,32 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
                 throw new IllegalArgumentException("Expected nine SCRFD outputs; inspect this model's graph.");
             }
             outputNames = session.getOutputInfo().keySet().toArray(new String[0]);
-            for (String name : outputNames) {
+            int[] strides = {8, 16, 32};
+            for (int i = 0; i < outputNames.length; i++) {
+                String name = outputNames[i];
                 NodeInfo node = session.getOutputInfo().get(name);
-                if (!(node.getInfo() instanceof TensorInfo)
-                        || ((TensorInfo) node.getInfo()).type != OnnxJavaType.FLOAT) {
+                if (!(node.getInfo() instanceof TensorInfo)) {
+                    throw new IllegalArgumentException("SCRFD output '" + name + "' must be a tensor.");
+                }
+                TensorInfo info = (TensorInfo) node.getInfo();
+                if (info.type != OnnxJavaType.FLOAT) {
                     throw new IllegalArgumentException("SCRFD output '" + name + "' must be a FLOAT tensor.");
+                }
+                long expectedElements = (long) (width / strides[i % 3])
+                        * (height / strides[i % 3]) * 2L
+                        * (i < 3 ? 1L : (i < 6 ? 4L : 10L));
+                long actualElements = 1L;
+                for (long dimension : info.getShape()) {
+                    if (dimension <= 0) {
+                        throw new IllegalArgumentException("SCRFD output '" + name
+                                + "' has a dynamic or invalid dimension; inspect this model before use.");
+                    }
+                    actualElements *= dimension;
+                }
+                if (actualElements != expectedElements) {
+                    throw new IllegalArgumentException("SCRFD output '" + name
+                            + "' has " + actualElements + " elements; expected "
+                            + expectedElements + " for FaceFusion output position " + i + ".");
                 }
             }
         } catch (Exception error) {
