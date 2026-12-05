@@ -217,7 +217,6 @@ public final class MainActivity extends Activity {
         }
         Uri uri = data.getData();
         appendLog("File selected for request " + requestCode + ": " + getDisplayName(uri));
-        Uri uri = data.getData();
         if (requestCode == REQUEST_SAVE_RESULT) {
             saveResultToUri(uri);
             return;
