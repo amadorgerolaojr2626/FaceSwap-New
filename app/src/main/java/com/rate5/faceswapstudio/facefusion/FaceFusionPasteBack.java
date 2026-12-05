@@ -167,10 +167,14 @@ public final class FaceFusionPasteBack {
         double px = x * scale;
         double py = y * scale;
         double center = 63.5;
+        // Slightly tighter contour: the previous fixed profile reached too far
+        // beyond the aligned cheeks on narrow or angled faces, making the pasted
+        // head appear larger than the target. Keep the chin taper and reduce only
+        // the lateral cheek/temple reach.
         double[][] profile = {
-                {2, 8}, {10, 21}, {24, 35}, {40, 45},
-                {58, 49}, {74, 49}, {88, 45}, {100, 38},
-                {110, 29}, {118, 18}, {123, 5}, {125, 0}
+                {2, 7}, {10, 18}, {24, 31}, {40, 40},
+                {58, 43}, {74, 43}, {88, 40}, {100, 34},
+                {110, 26}, {118, 16}, {123, 4}, {125, 0}
         };
         if (py <= profile[0][0] || py >= profile[profile.length - 1][0]) {
             return 0.0;
