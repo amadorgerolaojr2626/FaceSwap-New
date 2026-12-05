@@ -43,6 +43,8 @@ The repository contains the Android app shell, ONNX Runtime dependency, INSwappe
 - Anchor traversal follows FaceFusion's `create_static_anchors` ordering; decoded coordinates are scaled back from the resized detector frame.
 - Added unit tests for output ordering, coordinate decoding, and malformed tensor lengths.
 - Added SCRFD input preparation: RGB-to-NCHW, bottom/right padding, and FaceFusion [-1,1] normalization. The caller must supply an aspect-ratio-preserving resized frame; Android resize interpolation has not been proven pixel-identical to OpenCV INTER_AREA.
-- Added an ONNX Runtime runner that checks the fixed input tensor and nine FLOAT outputs, then flattens outputs in graph order. The decoder checks expected element counts for configured detector dimensions and maps coordinates to original-frame dimensions.
+- Added an ONNX Runtime runner that checks the fixed input tensor and nine FLOAT outputs, then flattens outputs in graph order. It validates each output element count against the FaceFusion stride/anchor layout. The decoder maps coordinates to original-frame dimensions.
+- Added `ScrfdFaceDetector.java` to connect an Android `Bitmap` to aspect-ratio-preserving resize, input preparation, ONNX inference, and five-point detections. It returns landmarks in original image pixel coordinates.
+- Android's filtered bitmap resize is an approximation of FaceFusion's OpenCV `INTER_AREA`; pixel-level equivalence is not claimed. EXIF orientation should be normalized before calling the detector.
 - No model weights were downloaded or bundled. Actual graph output order/shapes still need to be checked against the exact SCRFD asset, and this code has not been built or run on-device.
 - The source repository identifies SCRFD as InsightFace, non-commercial. Check the exact model asset license and terms before distributing an app that includes it.
