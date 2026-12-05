@@ -313,6 +313,77 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void chooseTargetVideo() {
+        if (consent == null || !consent.isChecked()) {
+            setStatus("Please acknowledge permission from everyone shown before selecting video.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("video/mp4");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, REQUEST_TARGET_VIDEO);
+    }
+
+    private void analyzeSelectedVideo() {
+        if (!consent.isChecked() || targetVideoUri == null || sourceUri == null) {
+            setStatus("Select a source image and target MP4 first.");
+            return;
+        }
+        java.io.File detectorFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
+        if (!detectorFile.isFile()) {
+            setStatus("Install the SCRFD detector model first.");
+            return;
+        }
+        analyzeVideoButton.setEnabled(false);
+        setStatus("Sampling the first 2 seconds of MP4 and tracking faces locally…");
+        modelExecutor.execute(() -> {
+            Bitmap source = null;
+            try (ScrfdFaceDetector detector = new ScrfdFaceDetector(
+                    detectorFile.getAbsolutePath(), 640, 640)) {
+                source = decodeWorkingImage(sourceUri);
+                List<ScrfdOutputDecoder.Detection> foundSource = detector.detect(source, 0.5f);
+                if (foundSource.isEmpty()) {
+                    throw new IllegalStateException("No face found in the source image.");
+                }
+                com.rate5.faceswapstudio.facefusion.VideoFrameAnalyzer.Result result =
+                        com.rate5.faceswapstudio.facefusion.VideoFrameAnalyzer.analyze(
+                                getApplicationContext(), targetVideoUri, detector);
+                Bitmap finalSource = source;
+                runOnUiThread(() -> {
+                    sourceBitmap = finalSource;
+                    sourceFaces = foundSource;
+                    targetBitmap = result.firstFrame;
+                    targetFaces = result.firstFrameFaces;
+                    selectedSourceFace = -1;
+                    selectedTargetFace = -1;
+                    sourcePreview.setImageBitmap(finalSource);
+                    targetPreview.setImageBitmap(result.firstFrame);
+                    resultBitmap = null;
+                    resultPreview.setImageDrawable(null);
+                    saveButton.setEnabled(false);
+                    chooseSourceFaceButton.setEnabled(!foundSource.isEmpty());
+                    chooseTargetFaceButton.setEnabled(!result.firstFrameFaces.isEmpty());
+                    setStatus("Video analysis complete: " + result.framesAnalyzed
+                            + " frames sampled, " + result.framesWithFaces
+                            + " frames contained faces, " + result.trackMatches
+                            + " consecutive face-track matches. Duration: "
+                            + result.durationMs + " ms. Select source and target faces.");
+                    appendLog("MP4 frame sampling completed locally; no video was modified or exported.");
+                    updateControls();
+                });
+            } catch (Exception error) {
+                if (source != null && source != sourceBitmap && !source.isRecycled()) source.recycle();
+                runOnUiThread(() -> {
+                    setStatus("Video analysis failed: " + error.getClass().getSimpleName()
+                            + ": " + error.getMessage());
+                    updateControls();
+                });
+            }
+        });
+    }
+
     private void detectFaces() {
         if (sourceUri == null || targetUri == null || !consent.isChecked()) return;
         java.io.File detectorFile = ModelAssetStore.getInstalledFile(
