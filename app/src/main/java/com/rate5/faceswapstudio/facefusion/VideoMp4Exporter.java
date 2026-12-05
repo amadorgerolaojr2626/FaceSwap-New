@@ -104,7 +104,6 @@ public final class VideoMp4Exporter {
             queueEndOfStream(encoder);
             while (!state.eos) drain(encoder, muxer, true, state);
             if (!state.started) throw new IllegalStateException("H.264 encoder produced no MP4 track.");
-            return encodedFrames;
         } finally {
             if (encoder != null) {
                 try { encoder.stop(); } catch (Exception ignored) { }
@@ -116,6 +115,32 @@ public final class VideoMp4Exporter {
             }
             try { retriever.release(); } catch (Exception ignored) { }
             if (outputFile.exists() && outputFile.length() == 0) outputFile.delete();
+        }
+        validatePlayableMp4(outputFile);
+        return encodedFrames;
+    }
+
+    /** Verify that Android's own demuxer can reopen the finalized MP4. */
+    private static void validatePlayableMp4(File file) throws Exception {
+        if (file == null || !file.isFile() || file.length() < 1024) {
+            throw new IllegalStateException("MP4 export is incomplete or empty.");
+        }
+        MediaMetadataRetriever check = new MediaMetadataRetriever();
+        try {
+            check.setDataSource(file.getAbsolutePath());
+            String mime = check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
+            String duration = check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            String width = check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+            String height = check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            if (mime == null || !mime.startsWith("video/")
+                    || duration == null || Long.parseLong(duration) <= 0
+                    || width == null || height == null
+                    || Integer.parseInt(width) < 2 || Integer.parseInt(height) < 2
+                    || check.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) == null) {
+                throw new IllegalStateException("Android could not decode the exported MP4 video track.");
+            }
+        } finally {
+            try { check.release(); } catch (Exception ignored) { }
         }
     }
 
@@ -162,6 +187,11 @@ public final class VideoMp4Exporter {
             }
             if (outputIndex < 0) return;
             ByteBuffer output = codec.getOutputBuffer(outputIndex);
+            // Codec configuration is already carried in the track's csd-* format
+            // entries. Do not write it again as a timed media sample.
+            if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                info.size = 0;
+            }
             if (output != null && info.size > 0) {
                 if (!state.started) throw new IllegalStateException("Encoder emitted data before its output format.");
                 output.position(info.offset);
