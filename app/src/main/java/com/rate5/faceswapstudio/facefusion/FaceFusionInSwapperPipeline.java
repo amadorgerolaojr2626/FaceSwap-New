@@ -12,6 +12,28 @@ import android.graphics.Bitmap;
 public final class FaceFusionInSwapperPipeline {
     private FaceFusionInSwapperPipeline() { }
 
+    /**
+     * Runs the still-image swap and composites the generated crop back onto
+     * the target. The caller must have already selected a consenting subject.
+     */
+    public static Bitmap swapSelectedTargetFaceAndComposite(
+            Bitmap sourceImage,
+            ScrfdOutputDecoder.Detection sourceFace,
+            Bitmap targetImage,
+            ScrfdOutputDecoder.Detection targetFace,
+            ArcFaceOnnxRunner arcFaceRunner,
+            InSwapperOnnxRunner inSwapperRunner,
+            float[] emap,
+            float faceSwapperWeight,
+            int featherPixels) throws Exception {
+        float[] generated = swapSelectedTargetFace(sourceImage, sourceFace, targetImage,
+                targetFace, arcFaceRunner, inSwapperRunner, emap, faceSwapperWeight);
+        double[] targetToCrop = FaceLandmarkAlignment.estimateSimilarityTransform(
+                targetFace.landmarks, FaceLandmarkAlignment.Template.ARCFACE_128);
+        return FaceFusionPasteBack.compose(targetImage, generated, targetToCrop,
+                128, featherPixels);
+    }
+
     public static float[] swapSelectedTargetFace(
             Bitmap sourceImage,
             ScrfdOutputDecoder.Detection sourceFace,
