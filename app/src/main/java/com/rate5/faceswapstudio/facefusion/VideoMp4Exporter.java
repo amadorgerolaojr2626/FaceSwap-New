@@ -1,0 +1,231 @@
+package com.rate5.faceswapstudio.facefusion;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.media.MediaCodec;
+import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
+import android.media.MediaMuxer;
+import android.net.Uri;
+import android.view.Surface;
+
+import java.io.File;
+import java.nio.ByteBuffer;
+import java.util.List;
+
+/**
+ * Small proof-of-concept MP4 exporter. It samples the first two seconds at
+ * 5 fps, applies the selected-face pipeline, and encodes silent H.264 output.
+ * Original audio is intentionally not copied in this first export stage.
+ */
+public final class VideoMp4Exporter {
+    private static final long MAX_DURATION_US = 2_000_000L;
+    private static final long FRAME_INTERVAL_US = 200_000L;
+    private static final int MAX_EDGE = 720;
+    private static final String MIME = "video/avc";
+
+    private VideoMp4Exporter() { }
+
+    public static int exportTwoSecondSilentTest(
+            Context context, Uri inputUri, File outputFile,
+            File detectorModel, File arcFaceModel, File swapperModel,
+            Bitmap sourceImage, ScrfdOutputDecoder.Detection sourceFace,
+            Bitmap firstFrame, ScrfdOutputDecoder.Detection selectedTargetFace,
+            float weight, int featherPixels) throws Exception {
+        if (context == null || inputUri == null || outputFile == null
+                || sourceImage == null || sourceFace == null || firstFrame == null
+                || selectedTargetFace == null) {
+            throw new IllegalArgumentException("Video, selected faces, source image, and output are required.");
+        }
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        MediaCodec encoder = null;
+        MediaMuxer muxer = null;
+        boolean muxerStarted = false;
+        int encodedFrames = 0;
+        try {
+            retriever.setDataSource(context, inputUri);
+            String durationValue = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            long durationMs = durationValue == null ? 0 : Long.parseLong(durationValue);
+            if (durationMs <= 0) throw new IllegalArgumentException("Could not read the input video's duration.");
+            long endUs = Math.min(MAX_DURATION_US, durationMs * 1000L);
+            int frameCount = (int) Math.max(1, (endUs + FRAME_INTERVAL_US - 1) / FRAME_INTERVAL_US);
+
+            int width = firstFrame.getWidth() & ~1;
+            int height = firstFrame.getHeight() & ~1;
+            if (width < 2 || height < 2) throw new IllegalArgumentException("Video frame is too small to encode.");
+            if (width != firstFrame.getWidth() || height != firstFrame.getHeight()) {
+                throw new IllegalArgumentException("Selected frame dimensions must be even for MP4 encoding.");
+            }
+            outputFile.getParentFile().mkdirs();
+            if (outputFile.exists() && !outputFile.delete()) {
+                throw new IllegalStateException("Could not replace the previous temporary MP4.");
+            }
+
+            MediaFormat format = MediaFormat.createVideoFormat(MIME, width, height);
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                    MediaCodecInfoCompat.COLOR_FORMAT_YUV420_FLEXIBLE);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, Math.max(700_000, width * height * 5));
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, 5);
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+            encoder = MediaCodec.createEncoderByType(MIME);
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            encoder.start();
+            muxer = new MediaMuxer(outputFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+
+            try (VideoFrameSwapProcessor processor = new VideoFrameSwapProcessor(
+                    detectorModel, arcFaceModel, swapperModel, swapperModel,
+                    firstFrame, selectedTargetFace, weight, featherPixels)) {
+                for (int i = 0; i < frameCount; i++) {
+                    long timeUs = Math.min(i * FRAME_INTERVAL_US, Math.max(0, endUs - 1));
+                    Bitmap decoded;
+                    if (i == 0) {
+                        decoded = firstFrame;
+                    } else {
+                        decoded = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
+                        if (decoded == null) throw new IllegalStateException("Could not decode video frame " + i + ".");
+                        Bitmap scaled = scaleTo(decoded, width, height);
+                        if (scaled != decoded && !decoded.isRecycled()) decoded.recycle();
+                        decoded = scaled;
+                    }
+                    Bitmap swapped = null;
+                    try {
+                        swapped = processor.process(decoded, sourceImage, sourceFace);
+                        Bitmap frameToEncode = swapped == null ? decoded : swapped;
+                        queueBitmap(encoder, frameToEncode, timeUs);
+                        encodedFrames++;
+                    } finally {
+                        if (swapped != null && !swapped.isRecycled()) swapped.recycle();
+                        if (decoded != firstFrame && !decoded.isRecycled()) decoded.recycle();
+                    }
+                    drain(encoder, muxer, false, new MuxState());
+                }
+            }
+
+            queueEndOfStream(encoder);
+            MuxState state = new MuxState();
+            while (!state.eos) drain(encoder, muxer, true, state);
+            if (!state.started) throw new IllegalStateException("H.264 encoder produced no MP4 track.");
+            muxerStarted = state.started;
+            return encodedFrames;
+        } finally {
+            if (encoder != null) {
+                try { encoder.stop(); } catch (Exception ignored) { }
+                try { encoder.release(); } catch (Exception ignored) { }
+            }
+            if (muxer != null) {
+                try { muxer.stop(); } catch (Exception ignored) { }
+                try { muxer.release(); } catch (Exception ignored) { }
+            }
+            try { retriever.release(); } catch (Exception ignored) { }
+            if (outputFile.exists() && outputFile.length() == 0) outputFile.delete();
+        }
+    }
+
+    private static final class MuxState {
+        int track = -1;
+        boolean started;
+        boolean eos;
+    }
+
+    private static void queueBitmap(MediaCodec codec, Bitmap bitmap, long ptsUs) throws Exception {
+        int index = codec.dequeueInputBuffer(10_000);
+        if (index < 0) throw new IllegalStateException("Video encoder input buffer timed out.");
+        android.media.Image image = codec.getInputImage(index);
+        if (image == null) throw new IllegalStateException("Encoder did not provide a flexible YUV input image.");
+        try {
+            writeBitmapAsYuv420(bitmap, image);
+        } finally {
+            image.close();
+        }
+        codec.queueInputBuffer(index, 0, 0, ptsUs, 0);
+    }
+
+    private static void queueEndOfStream(MediaCodec codec) throws Exception {
+        int index = codec.dequeueInputBuffer(10_000);
+        if (index < 0) throw new IllegalStateException("Video encoder did not accept end-of-stream.");
+        codec.queueInputBuffer(index, 0, 0, 2_000_000L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+    }
+
+    private static void drain(MediaCodec codec, MediaMuxer muxer, boolean wait,
+                              MuxState state) throws Exception {
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        while (true) {
+            int outputIndex = codec.dequeueOutputBuffer(info, wait ? 10_000 : 0);
+            if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                if (!wait) return;
+                continue;
+            }
+            if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (state.started) throw new IllegalStateException("Encoder output format changed more than once.");
+                state.track = muxer.addTrack(codec.getOutputFormat());
+                muxer.start();
+                state.started = true;
+                continue;
+            }
+            if (outputIndex < 0) return;
+            ByteBuffer output = codec.getOutputBuffer(outputIndex);
+            if (output != null && info.size > 0) {
+                if (!state.started) throw new IllegalStateException("Encoder emitted data before its output format.");
+                output.position(info.offset);
+                output.limit(info.offset + info.size);
+                muxer.writeSampleData(state.track, output, info);
+            }
+            if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) state.eos = true;
+            codec.releaseOutputBuffer(outputIndex, false);
+            if (state.eos) return;
+        }
+    }
+
+    private static void writeBitmapAsYuv420(Bitmap bitmap, android.media.Image image) {
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        int[] pixels = new int[width * height];
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+        android.media.Image.Plane[] planes = image.getPlanes();
+        if (planes.length != 3) throw new IllegalStateException("Encoder did not expose three YUV planes.");
+        ByteBuffer yBuffer = planes[0].getBuffer();
+        ByteBuffer uBuffer = planes[1].getBuffer();
+        ByteBuffer vBuffer = planes[2].getBuffer();
+        int yRow = planes[0].getRowStride(), yPixel = planes[0].getPixelStride();
+        int uRow = planes[1].getRowStride(), uPixel = planes[1].getPixelStride();
+        int vRow = planes[2].getRowStride(), vPixel = planes[2].getPixelStride();
+
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int color = pixels[y * width + x];
+                int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
+                int yy = clamp((int) (0.299 * r + 0.587 * g + 0.114 * b));
+                yBuffer.put(y * yRow + x * yPixel, (byte) yy);
+            }
+        }
+        for (int y = 0; y < height; y += 2) {
+            for (int x = 0; x < width; x += 2) {
+                int rSum = 0, gSum = 0, bSum = 0, count = 0;
+                for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
+                    int color = pixels[(y + dy) * width + x + dx];
+                    rSum += (color >> 16) & 255;
+                    gSum += (color >> 8) & 255;
+                    bSum += color & 255;
+                    count++;
+                }
+                int r = rSum / count, g = gSum / count, b = bSum / count;
+                int u = clamp((int) (-0.169 * r - 0.331 * g + 0.5 * b + 128));
+                int v = clamp((int) (0.5 * r - 0.419 * g - 0.081 * b + 128));
+                int cx = x / 2, cy = y / 2;
+                uBuffer.put(cy * uRow + cx * uPixel, (byte) u);
+                vBuffer.put(cy * vRow + cx * vPixel, (byte) v);
+            }
+        }
+    }
+
+    private static int clamp(int value) { return Math.max(0, Math.min(255, value)); }
+
+    private static Bitmap scaleTo(Bitmap source, int width, int height) {
+        if (source.getWidth() == width && source.getHeight() == height) return source;
+        return Bitmap.createScaledBitmap(source, width, height, true);
+    }
+
+    private static final class MediaCodecInfoCompat {
+        static final int COLOR_FORMAT_YUV420_FLEXIBLE = 0x7F420888;
+    }
+}
