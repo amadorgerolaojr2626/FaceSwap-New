@@ -22,6 +22,7 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
     private final int width;
     private final int height;
     private final String[] outputNames;
+    private final String inputName;
 
     public ScrfdOnnxRunner(String modelPath, int detectorWidth, int detectorHeight)
             throws Exception {
@@ -41,7 +42,7 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
         }
 
         try {
-            validateInput(session.getInputInfo());
+            inputName = validateInput(session.getInputInfo());
             if (session.getOutputInfo().size() != ScrfdOutputDecoder.OUTPUT_COUNT) {
                 throw new IllegalArgumentException("Expected nine SCRFD outputs; inspect this model's graph.");
             }
@@ -96,7 +97,7 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
         try (OnnxTensor input = OnnxTensor.createTensor(
                     environment, FloatBuffer.wrap(detectorInputNchw), shape);
              OrtSession.Result result = session.run(
-                    Collections.singletonMap("input", input),
+                    Collections.singletonMap(inputName, input),
                     new java.util.HashSet<>(java.util.Arrays.asList(outputNames)))) {
             float[][] outputs = new float[outputNames.length][];
             for (int i = 0; i < outputNames.length; i++) {
@@ -107,21 +108,28 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
         }
     }
 
-    private void validateInput(Map<String, NodeInfo> inputs) {
-        NodeInfo node = inputs.get("input");
+    private String validateInput(Map<String, NodeInfo> inputs) {
+        if (inputs == null || inputs.size() != 1) {
+            throw new IllegalArgumentException("SCRFD model must expose exactly one input tensor; found "
+                    + (inputs == null ? 0 : inputs.size()) + ".");
+        }
+        Map.Entry<String, NodeInfo> entry = inputs.entrySet().iterator().next();
+        NodeInfo node = entry.getValue();
         if (node == null || !(node.getInfo() instanceof TensorInfo)) {
-            throw new IllegalArgumentException("SCRFD model must expose an input named 'input'.");
+            throw new IllegalArgumentException("SCRFD input '" + entry.getKey() + "' must be a tensor.");
         }
         TensorInfo info = (TensorInfo) node.getInfo();
         if (info.type != OnnxJavaType.FLOAT) {
-            throw new IllegalArgumentException("SCRFD input must use FLOAT data.");
+            throw new IllegalArgumentException("SCRFD input '" + entry.getKey() + "' must use FLOAT data.");
         }
         long[] shape = info.getShape();
         long[] expected = {1, 3, height, width};
         if (!java.util.Arrays.equals(shape, expected)) {
-            throw new IllegalArgumentException("SCRFD input shape does not match configured detector size: "
+            throw new IllegalArgumentException("SCRFD input '" + entry.getKey()
+                    + "' shape does not match configured detector size: "
                     + java.util.Arrays.toString(shape));
         }
+        return entry.getKey();
     }
 
     private static float[] flatten(Object value) {
