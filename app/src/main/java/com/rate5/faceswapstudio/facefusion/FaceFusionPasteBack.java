@@ -19,6 +19,23 @@ public final class FaceFusionPasteBack {
             double[] sourceToCrop,
             int cropSize,
             int featherPixels) {
+        return compose(target, generatedNchwRgb, sourceToCrop, cropSize,
+                featherPixels, null);
+    }
+
+    /**
+     * Optional target-mouth preservation: restores the original target pixels
+     * around the detected nose/mouth landmarks after identity compositing.
+     * This retains visible mouth pose and objects held at the lips (for example,
+     * food) instead of letting the generated face repaint that region.
+     */
+    public static Bitmap compose(
+            Bitmap target,
+            float[] generatedNchwRgb,
+            double[] sourceToCrop,
+            int cropSize,
+            int featherPixels,
+            float[] targetLandmarks) {
         if (target == null || target.isRecycled()) {
             throw new IllegalArgumentException("A valid target bitmap is required.");
         }
@@ -43,6 +60,7 @@ public final class FaceFusionPasteBack {
         int height = target.getHeight();
         int[] base = new int[width * height];
         target.getPixels(base, 0, width, 0, 0, width, height);
+        int[] original = targetLandmarks != null ? base.clone() : null;
 
         // Inverse-transform crop corners to find the smallest affected target region.
         double[][] corners = {
@@ -93,9 +111,58 @@ public final class FaceFusionPasteBack {
             }
         }
 
+        if (targetLandmarks != null) {
+            preserveTargetMouth(base, original, width, height, targetLandmarks);
+        }
+
         Bitmap result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         result.setPixels(base, 0, width, 0, 0, width, height);
         return result;
+    }
+
+
+    /**
+     * Keeps the target's mouth expression and any object crossing the lips.
+     * Five-point SCRFD landmarks are only a coarse guide; the soft elliptical
+     * region is deliberately conservative and is not semantic segmentation.
+     */
+    private static void preserveTargetMouth(int[] composed, int[] original,
+            int width, int height, float[] landmarks) {
+        if (landmarks == null || landmarks.length != 10) return;
+        double noseX = landmarks[4], noseY = landmarks[5];
+        double leftX = landmarks[6], leftY = landmarks[7];
+        double rightX = landmarks[8], rightY = landmarks[9];
+        double mouthX = (leftX + rightX) * 0.5;
+        double mouthY = (leftY + rightY) * 0.5;
+        double mouthWidth = Math.hypot(rightX - leftX, rightY - leftY);
+        double vertical = Math.abs(mouthY - noseY);
+        if (!Double.isFinite(mouthWidth) || !Double.isFinite(vertical)
+                || mouthWidth < 2.0 || vertical < 2.0) return;
+
+        // Include the lips and a modest area immediately around them, while
+        // avoiding a broad lower-face patch that would erase the swapped jaw.
+        double centerX = mouthX;
+        double centerY = mouthY + 0.12 * vertical;
+        double radiusX = 0.86 * mouthWidth;
+        double radiusY = 0.78 * vertical;
+        int x1 = clamp((int) Math.floor(centerX - radiusX - 2), 0, width);
+        int y1 = clamp((int) Math.floor(centerY - radiusY - 2), 0, height);
+        int x2 = clamp((int) Math.ceil(centerX + radiusX + 2), 0, width);
+        int y2 = clamp((int) Math.ceil(centerY + radiusY + 2), 0, height);
+        double feather = Math.max(2.0, Math.min(radiusX, radiusY) * 0.18);
+
+        for (int y = y1; y < y2; y++) {
+            for (int x = x1; x < x2; x++) {
+                double nx = (x - centerX) / radiusX;
+                double ny = (y - centerY) / radiusY;
+                double radial = Math.sqrt(nx * nx + ny * ny);
+                if (radial >= 1.0) continue;
+                double edge = (1.0 - radial) * Math.min(radiusX, radiusY);
+                double alpha = smoothstep(0.0, feather, edge);
+                int index = y * width + x;
+                composed[index] = blend(composed[index], original[index], alpha);
+            }
+        }
     }
 
     /** FaceFusion model output is [1,3,H,W] RGB with values expected in [0,1]. */
