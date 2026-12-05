@@ -183,7 +183,7 @@ public final class MainActivity extends Activity {
                 } catch (Exception emapError) {
                     report.append("EMAP extraction not verified: ")
                             .append(emapError.getMessage())
-                            .append("\\nThe selected file may not be the expected INSwapper model, ") 
+                            .append("\nThe selected file may not be the expected INSwapper model, ") 
                             .append("or its initializer may use an unsupported ONNX storage format.");
                 }
                 runOnUiThread(() -> status.setText(report.toString()));
