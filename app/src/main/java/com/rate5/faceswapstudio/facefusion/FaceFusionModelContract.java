@@ -21,13 +21,13 @@ public final class FaceFusionModelContract {
         if (Arrays.equals(inputs.get("source"), SWAPPER_SOURCE)
                 && Arrays.equals(inputs.get("target"), SWAPPER_TARGET)
                 && containsShape(outputs, SWAPPER_OUTPUT)) {
-            return "INSwapper-compatible tensor signature detected (128x128 target, 512-D source).";
+            return "Tensor shapes resemble the FaceFusion INSwapper contract (128x128 target, 512-D source); provenance is unverified.";
         }
         if (inputs.size() == 1 && containsShape(inputs, ARCFACE_INPUT)
                 && containsShape(outputs, ARCFACE_OUTPUT)) {
-            return "ArcFace-compatible tensor signature detected (112x112 input, 512-D output).";
+            return "Tensor shapes resemble the FaceFusion ArcFace contract (112x112 input, 512-D output); provenance is unverified.";
         }
-        return "Unrecognized signature. This file is not confirmed as the expected FaceFusion INSwapper or ArcFace model.";
+        return "Unrecognized tensor shapes. This file is not confirmed as a FaceFusion INSwapper or ArcFace model.";
     }
 
     private static boolean containsShape(Map<String, long[]> tensors, long[] expected) {
