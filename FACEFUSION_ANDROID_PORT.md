@@ -80,3 +80,15 @@ The repository contains the Android app shell, ONNX Runtime dependency, INSwappe
 - A matching tensor signature and SHA-256 fingerprint do not prove the file is authentic, safe, or from the official publisher. Users must obtain model assets from trusted sources and check each asset's license.
 - The upstream FaceFusion model metadata marks INSwapper 128 and its FP16 variant as InsightFace / Non-Commercial. This is a material restriction; do not distribute or use these weights commercially without appropriate permission. The upstream project and model weights have separate terms.
 - The Detect faces button remains disabled until the installed assets are loaded into the actual still-image flow, face detection is displayed for user selection, and on-device validation is completed.
+
+
+## Connected still-image workflow (first integration pass)
+
+- The Android screen now imports three local model files separately: SCRFD detector, ArcFace recognizer, and the pinned INSwapper 128 FP16 asset. Imports are copied to private app storage only after ONNX signature checks and SHA-256 calculation.
+- The Detect faces action now loads source and target images with a 1600-pixel maximum edge, runs the installed SCRFD model at 640x640, and presents the returned face detections for separate manual source and target selection.
+- The Swap selected faces action now loads ArcFace and INSwapper with ONNX Runtime, extracts EMAP from the installed INSwapper graph, runs the still-image pipeline, and previews the composite result.
+- Added Save result image using Android's document creation picker and PNG encoding. No internet permission or remote inference was added.
+- Image processing currently uses downsampled working copies capped at 1600 px on the longest edge to reduce Android memory pressure. This is a quality/memory trade-off and is not full-resolution processing.
+- The current integration is experimental: SCRFD model output ordering, model graph signatures, EMAP extraction, affine alignment, generated output ranges, and actual device performance still require real asset/device validation. No claim of FaceFusion desktop parity or 90–95% accuracy is made.
+- The SCRFD decoder currently does not apply a separate non-maximum-suppression stage; if the chosen detector emits overlapping duplicate boxes, face-choice entries may include duplicates and this must be addressed after testing the exact official asset.
+- A GitHub Actions Android build/test workflow is already present in the repository. The latest run triggered by the current code changes is being checked; until it completes, build status is not confirmed.
