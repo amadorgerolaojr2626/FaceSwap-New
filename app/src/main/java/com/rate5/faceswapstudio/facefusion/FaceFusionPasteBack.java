@@ -87,22 +87,11 @@ public final class FaceFusionPasteBack {
                 if (cropX < 0 || cropY < 0 || cropX >= cropSize || cropY >= cropSize) {
                     continue;
                 }
-                // Elliptical mask follows the overall face shape. A rectangular
-                // mask also pastes background from the aligned crop, producing
-                // visible patches around the hairline, cheeks and jaw.
-                double centerX = (cropSize - 1.0) * 0.5;
-                double centerY = (cropSize - 1.0) * 0.5;
-                double radiusX = cropSize * 0.485;
-                double radiusY = cropSize * 0.485;
-                double nx = (cropX - centerX) / radiusX;
-                double ny = (cropY - centerY) / radiusY;
-                double radial = Math.sqrt(nx * nx + ny * ny);
-                if (radial >= 1.0) continue;
-
-                // Convert normalized ellipse distance to an approximate pixel
-                // distance so feather width behaves consistently on both axes.
-                double edge = (1.0 - radial) * Math.min(radiusX, radiusY);
-                double alpha = smoothstep(0.0, featherPixels, edge);
+                // Face-shaped mask: broadest at the cheekbones, tapered at
+                // the jaw and chin, and clipped above the neck/shoulders.
+                // This prevents the aligned crop's lower corners from painting
+                // generated cheek pixels onto the target's shoulders.
+                double alpha = faceMaskAlpha(cropX, cropY, cropSize, featherPixels);
                 if (alpha <= 0.0) continue;
 
                 int generated = sampleRgb(generatedNchwRgb, cropSize, cropX, cropY);
@@ -163,6 +152,43 @@ public final class FaceFusionPasteBack {
                 composed[index] = blend(composed[index], original[index], alpha);
             }
         }
+    }
+
+    /**
+     * Approximate face oval in the 128px INSwapper crop. Half-width is
+     * widest across the cheekbones and progressively narrows toward chin.
+     * The lower boundary ends at the chin rather than extending into neck
+     * and shoulder pixels. Edge feathering keeps the transition soft.
+     */
+    private static double faceMaskAlpha(double x, double y, int cropSize,
+            int featherPixels) {
+        if (cropSize <= 0) return 0.0;
+        double scale = 128.0 / cropSize;
+        double px = x * scale;
+        double py = y * scale;
+        double center = 63.5;
+        double[][] profile = {
+                {2, 8}, {10, 21}, {24, 35}, {40, 45},
+                {58, 49}, {74, 49}, {88, 45}, {100, 38},
+                {110, 29}, {118, 18}, {123, 5}, {125, 0}
+        };
+        if (py <= profile[0][0] || py >= profile[profile.length - 1][0]) {
+            return 0.0;
+        }
+        double halfWidth = profile[profile.length - 1][1];
+        for (int i = 0; i < profile.length - 1; i++) {
+            if (py >= profile[i][0] && py <= profile[i + 1][0]) {
+                double span = profile[i + 1][0] - profile[i][0];
+                double t = (py - profile[i][0]) / span;
+                halfWidth = profile[i][1]
+                        + (profile[i + 1][1] - profile[i][1]) * t;
+                break;
+            }
+        }
+        double edge = Math.min(Math.min(px - (center - halfWidth),
+                (center + halfWidth) - px), Math.min(py - 2.0, 125.0 - py));
+        double feather = Math.max(1.0, featherPixels * scale);
+        return smoothstep(0.0, feather, edge);
     }
 
     /** FaceFusion model output is [1,3,H,W] RGB with values expected in [0,1]. */
