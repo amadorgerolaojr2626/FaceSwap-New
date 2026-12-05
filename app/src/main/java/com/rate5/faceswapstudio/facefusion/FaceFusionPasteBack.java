@@ -69,7 +69,7 @@ public final class FaceFusionPasteBack {
         double[][] landmarkMask = buildLandmarkMask(targetLandmarks68, a, b, tx, c, d, ty);
         // Apply restrained local unsharp masking only around detected eyes.
         float[] eyeEnhancedRgb = landmarkMask != null
-                ? sharpenEyeDetails(generatedNchwRgb, cropSize, targetLandmarks68,
+                ? sharpenFacialDetails(generatedNchwRgb, cropSize, targetLandmarks68,
                         a, b, tx, c, d, ty)
                 : generatedNchwRgb;
 
@@ -260,7 +260,7 @@ public final class FaceFusionPasteBack {
      * detail absent from the 128px model output, but can reduce softness from
      * model output and resampling without globally sharpening facial skin.
      */
-    private static float[] sharpenEyeDetails(float[] chw, int size, float[] points,
+    private static float[] sharpenFacialDetails(float[] chw, int size, float[] points,
             double a, double b, double tx, double c, double d, double ty) {
         if (chw == null || points == null || points.length != 136 || size < 3) return chw;
         double[] left = average(points, 36, 42);
@@ -270,14 +270,25 @@ public final class FaceFusionPasteBack {
         double eyeDistance = distance(leftCrop, rightCrop);
         if (!Double.isFinite(eyeDistance) || eyeDistance < 8.0) return chw;
 
-        double radiusX = Math.max(3.0, Math.min(10.0, eyeDistance * 0.24));
-        double radiusY = Math.max(2.0, Math.min(6.0, eyeDistance * 0.14));
-        double[][] centers = {leftCrop, rightCrop};
+        // Keep sharpening tightly local: eyes get a mild lift; the nose bridge
+        // and tip get a gentler lift so pores/skin are not made crunchy.
+        double[] nose = average(points, 27, 36);
+        double[] noseCrop = mapPoint(nose[0], nose[1], a, b, tx, c, d, ty);
+        double eyeRadiusX = Math.max(3.0, Math.min(10.0, eyeDistance * 0.24));
+        double eyeRadiusY = Math.max(2.0, Math.min(6.0, eyeDistance * 0.14));
+        double noseRadiusX = Math.max(2.5, Math.min(6.0, eyeDistance * 0.15));
+        double noseRadiusY = Math.max(4.0, Math.min(10.0, eyeDistance * 0.25));
+
+        double[][] centers = {leftCrop, rightCrop, noseCrop};
+        double[] radiiX = {eyeRadiusX, eyeRadiusX, noseRadiusX};
+        double[] radiiY = {eyeRadiusY, eyeRadiusY, noseRadiusY};
+        double[] strengths = {0.48, 0.48, 0.30};
         int plane = size * size;
         float[] result = chw.clone();
-        double strength = 0.55;
 
-        for (double[] center : centers) {
+        for (int region = 0; region < centers.length; region++) {
+            double[] center = centers[region];
+            double radiusX = radiiX[region], radiusY = radiiY[region];
             int x1 = clamp((int) Math.floor(center[0] - radiusX - 1), 1, size - 1);
             int y1 = clamp((int) Math.floor(center[1] - radiusY - 1), 1, size - 1);
             int x2 = clamp((int) Math.ceil(center[0] + radiusX + 1), 1, size - 1);
@@ -302,7 +313,7 @@ public final class FaceFusionPasteBack {
                         }
                         double blurred = sum / 16.0;
                         double original = chw[offset + index];
-                        double enhanced = original + 0.55 * gate * (original - blurred);
+                        double enhanced = original + strengths[region] * gate * (original - blurred);
                         result[offset + index] = (float) Math.max(0.0, Math.min(1.0, enhanced));
                     }
                 }
