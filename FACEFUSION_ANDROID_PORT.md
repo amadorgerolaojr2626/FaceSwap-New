@@ -92,3 +92,10 @@ The repository contains the Android app shell, ONNX Runtime dependency, INSwappe
 - The current integration is experimental: SCRFD model output ordering, model graph signatures, EMAP extraction, affine alignment, generated output ranges, and actual device performance still require real asset/device validation. No claim of FaceFusion desktop parity or 90–95% accuracy is made.
 - The SCRFD decoder currently does not apply a separate non-maximum-suppression stage; if the chosen detector emits overlapping duplicate boxes, face-choice entries may include duplicates and this must be addressed after testing the exact official asset.
 - A GitHub Actions Android build/test workflow is already present in the repository. The latest run triggered by the current code changes is being checked; until it completes, build status is not confirmed.
+
+
+## SCRFD input-name compatibility update
+
+- The Android SCRFD runner now accepts the graph's actual single input tensor name instead of hard-coding `input`.
+- It still requires one FLOAT tensor with shape `[1, 3, 640, 640]`, and inference uses that exact graph-declared name. This accommodates valid SCRFD exports whose input is named differently without weakening the tensor-shape check.
+- The user's `det_10g.onnx` has not yet been re-imported on-device after this change; the model's output tensor contract still needs runtime validation.
