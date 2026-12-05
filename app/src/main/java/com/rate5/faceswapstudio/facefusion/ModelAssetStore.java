@@ -20,7 +20,7 @@ public final class ModelAssetStore {
     public enum Asset {
         SCRFD("scrfd_detector.onnx"),
         ARCFACE("arcface_recognizer.onnx"),
-        INSWAPPER("inswapper_128.onnx");
+        INSWAPPER("inswapper_128_fp16.onnx");
 
         final String filename;
         Asset(String filename) { this.filename = filename; }
