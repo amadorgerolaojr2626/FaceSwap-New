@@ -60,3 +60,12 @@ The repository contains the Android app shell, ONNX Runtime dependency, INSwappe
 - Added `swapSelectedTargetFaceAndComposite` to the still-image pipeline. It runs the existing source/target embedding and INSwapper stages, then composites the result onto the target bitmap using the target's 128 template transform.
 - This is a first still-image compositing path, not yet an app-ready workflow. No real model assets have been validated, no Android build or device test has run, and no visual parity test against FaceFusion desktop has been performed.
 - The Android implementation uses Java bilinear sampling and a soft edge mask; do not expect pixel-identical results to FaceFusion's OpenCV warp and mask processing.
+
+
+## Android image selection UI
+
+- Replaced the one-model-at-a-time inspection-only landing screen with source and target image selection using Android's document picker (`ACTION_OPEN_DOCUMENT`, `image/*`). The selected URI read permission is persisted when the provider supports it.
+- Added downsampled image previews (maximum edge 960 px) to avoid decoding full-resolution images just for the selection screen.
+- The consent acknowledgement gates both image-picker buttons. The UI explicitly explains that the acknowledgement is not proof of consent.
+- The Detect faces button is intentionally disabled. The screen does not fabricate detections or claim a swap is ready: model asset loading, SCRFD inference, face selection UI, and wiring selected image URIs into the on-device pipeline remain to be completed.
+- The image selection stage itself uses Android's document picker and does not require broad media-library permission or internet access.
