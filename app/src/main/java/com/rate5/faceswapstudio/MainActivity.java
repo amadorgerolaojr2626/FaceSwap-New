@@ -3,6 +3,8 @@ package com.rate5.faceswapstudio;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -25,6 +27,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Local-only image selection screen for the FaceFusion Android port.
@@ -65,6 +69,7 @@ public final class MainActivity extends Activity {
     private ImageView resultPreview;
     private Bitmap resultBitmap;
     private CheckBox consent;
+    private final Map<Integer, TextView> modelLabels = new HashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -405,13 +410,20 @@ public final class MainActivity extends Activity {
         button.setText(title);
         button.setOnClickListener(view -> chooseModel(requestCode));
         root.addView(button, matchWrap());
+
+        TextView modelLabel = label("Not installed");
+        LinearLayout.LayoutParams labelParams = matchWrap();
+        labelParams.bottomMargin = dp(8);
+        root.addView(modelLabel, labelParams);
+        modelLabels.put(requestCode, modelLabel);
     }
 
     private void chooseModel(int requestCode) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(intent, requestCode);
     }
 
@@ -424,25 +436,69 @@ public final class MainActivity extends Activity {
         } else {
             asset = ModelAssetStore.Asset.INSWAPPER;
         }
-        status.setText("Copying and validating " + asset.name() + " model locally...");
+        final String selectedName = getDisplayName(uri);
+        TextView modelLabel = modelLabels.get(requestCode);
+        if (modelLabel != null) modelLabel.setText("Selected: " + selectedName + " — validating…");
+        status.setText("Copying and validating " + selectedName + " for " + asset.name() + " locally...");
         modelExecutor.execute(() -> {
             try {
                 ModelAssetStore.InstallResult result = ModelAssetStore.install(
                         getApplicationContext(), uri, asset);
                 runOnUiThread(() -> {
+                    TextView label = modelLabels.get(requestCode);
+                    if (label != null) label.setText("Installed: " + selectedName);
                     status.setText(asset.name() + " model installed; tensor signature checked.\n"
-                            + "SHA-256: " + result.sha256
+                            + "File: " + selectedName
+                            + "\nSHA-256: " + result.sha256
                             + "\nCompatibility check only; provenance and license are not verified.");
                     updateControls();
                 });
             } catch (Exception error) {
+                android.util.Log.e("FaceSwapStudio", asset.name() + " model import failed", error);
+                String detail = describeError(error);
                 runOnUiThread(() -> {
-                    status.setText(asset.name() + " model was not installed: "
-                            + error.getClass().getSimpleName() + ": " + error.getMessage());
+                    TextView label = modelLabels.get(requestCode);
+                    if (label != null) label.setText("Failed: " + selectedName + " — " + detail);
+                    status.setText(asset.name() + " model was not installed.\n"
+                            + "File: " + selectedName + "\nReason: " + detail);
                     updateControls();
                 });
             }
         });
+    }
+
+    private String getDisplayName(Uri uri) {
+        String name = null;
+        try (Cursor cursor = getContentResolver().query(
+                uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) name = cursor.getString(index);
+            }
+        } catch (Exception ignored) {
+            // Fall back to the document URI when the provider has no display name.
+        }
+        if (name == null || name.trim().isEmpty()) name = uri.getLastPathSegment();
+        return name == null ? "selected model file" : name;
+    }
+
+    private static String describeError(Throwable error) {
+        StringBuilder detail = new StringBuilder();
+        Throwable current = error;
+        int depth = 0;
+        while (current != null && depth < 4) {
+            if (depth > 0) detail.append(" → caused by ");
+            detail.append(current.getClass().getSimpleName());
+            String message = current.getMessage();
+            if (message != null && !message.trim().isEmpty()) {
+                detail.append(": ").append(message);
+            }
+            current = current.getCause();
+            depth++;
+        }
+        if (detail.length() == 0) return "Unknown model validation error. Check app log.";
+        return detail.toString();
+    }
     }
 
     private Bitmap decodePreview(Uri uri) throws Exception {
