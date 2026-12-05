@@ -2,6 +2,7 @@ package com.rate5.faceswapstudio.facefusion;
 
 import android.content.res.AssetManager;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -18,8 +19,17 @@ public final class InSwapperEmapLoader {
 
     public static float[] load(AssetManager assets) throws IOException {
         byte[] bytes;
-        try (InputStream input = assets.open(ASSET_NAME)) {
-            bytes = input.readAllBytes();
+        try (InputStream input = assets.open(ASSET_NAME);
+             ByteArrayOutputStream output = new ByteArrayOutputStream(EXPECTED_BYTES)) {
+            byte[] chunk = new byte[8192];
+            int count;
+            while ((count = input.read(chunk)) != -1) {
+                output.write(chunk, 0, count);
+                if (output.size() > EXPECTED_BYTES) {
+                    throw new IOException("INSwapper EMAP asset is larger than expected.");
+                }
+            }
+            bytes = output.toByteArray();
         }
         if (bytes.length != EXPECTED_BYTES) {
             throw new IOException("INSwapper EMAP asset has " + bytes.length
