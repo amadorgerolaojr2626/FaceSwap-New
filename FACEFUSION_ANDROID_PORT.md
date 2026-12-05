@@ -35,3 +35,12 @@ Require users to have permission from everyone depicted. Do not build features f
 ## Current status
 
 The repository contains the Android app shell, ONNX Runtime dependency, INSwapper inference boundary, EMAP extraction/preparation helpers, and ArcFace preprocessing/inference boundary. The face detector and five-point landmark model are not connected yet. A portable landmark transform helper exists, but OpenCV-equivalent image warping, the end-to-end pipeline, and compositing are still missing. Actual model files are still needed to verify graph signatures and outputs. No complete face swap can be run yet.
+
+
+## SCRFD detector decoding foundation
+
+- Added `ScrfdOutputDecoder.java` for FaceFusion's SCRFD output convention: three score maps (strides 8/16/32), then three box-distance maps, then three five-point landmark-distance maps.
+- Anchor traversal follows FaceFusion's `create_static_anchors` ordering; decoded coordinates are scaled back from the resized detector frame.
+- Added unit tests for output ordering, coordinate decoding, and malformed tensor lengths.
+- This is only the output decoder. The app still needs to inspect the actual `scrfd_2.5g.onnx` model's input/output names and tensor shapes, implement FaceFusion-compatible image resize/padding/normalization, run ONNX inference, and apply non-maximum suppression. No detector model weights were downloaded or bundled.
+- The source repository identifies SCRFD as InsightFace, non-commercial. Check the exact model asset license and terms before distributing an app that includes it.
