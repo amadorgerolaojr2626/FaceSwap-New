@@ -23,7 +23,7 @@ public class ScrfdOutputDecoderTest {
         outputs[6][1] = 2.0f;
 
         List<ScrfdOutputDecoder.Detection> found =
-                ScrfdOutputDecoder.decode(outputs, 32, 32, 32, 32, 0.5f);
+                ScrfdOutputDecoder.decode(outputs, 32, 32, 32, 32, 32, 32, 0.5f);
 
         assertEquals(1, found.size());
         assertEquals(0.91f, found.get(0).score, 1.0e-6f);
