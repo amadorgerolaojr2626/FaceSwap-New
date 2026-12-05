@@ -17,6 +17,7 @@ import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
 
 import com.rate5.faceswapstudio.facefusion.FaceFusionModelContract;
+import com.rate5.faceswapstudio.facefusion.OnnxLastFloatInitializerReader;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -76,7 +77,7 @@ public final class MainActivity extends Activity {
         root.addView(chooseButton, chooseParams);
 
         inspectButton = new Button(this);
-        inspectButton.setText("Inspect model");
+        inspectButton.setText("Inspect model + extract EMAP");
         inspectButton.setEnabled(false);
         inspectButton.setOnClickListener(view -> inspectSelectedModel());
         LinearLayout.LayoutParams inspectParams = matchWrap();
@@ -174,6 +175,17 @@ public final class MainActivity extends Activity {
                 report.append("\n\nMODEL SIGNATURE\n");
                 report.append(FaceFusionModelContract.classify(inputShapes, outputShapes));
                 report.append("\n\nSignature matching is a preliminary check only; it does not run a swap.");
+                report.append("\n\nFACEFUSION EMAP INITIALIZER\\n");
+                try {
+                    float[] emap = OnnxLastFloatInitializerReader.extractInSwapperEmap(selectedModel);
+                    report.append("Extracted final 512 x 512 FLOAT initializer locally (")
+                            .append(emap.length).append(" values).");
+                } catch (Exception emapError) {
+                    report.append("EMAP extraction not verified: ")
+                            .append(emapError.getMessage())
+                            .append("\\nThe selected file may not be the expected INSwapper model, ") 
+                            .append("or its initializer may use an unsupported ONNX storage format.");
+                }
                 runOnUiThread(() -> status.setText(report.toString()));
             } catch (Exception error) {
                 runOnUiThread(() -> status.setText(
