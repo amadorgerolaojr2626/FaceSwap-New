@@ -262,6 +262,10 @@ public final class MainActivity extends Activity {
             saveResultToUri(uri);
             return;
         }
+        if (requestCode == REQUEST_SAVE_VIDEO) {
+            saveVideoToUri(uri);
+            return;
+        }
         if (requestCode == REQUEST_TARGET_VIDEO) {
             try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
             catch (SecurityException ignored) { }
