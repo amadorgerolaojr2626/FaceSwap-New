@@ -35,7 +35,7 @@ public final class OnnxLastFloatInitializerReader {
     private OnnxLastFloatInitializerReader() {
     }
 
-    /** Extracts the last graph initializer, requiring a 512 x 512 FLOAT tensor. */
+    /** Extracts the last graph initializer, requiring a 512 x 512 FLOAT or FLOAT16 tensor. */
     public static float[] extractInSwapperEmap(File onnxFile) throws IOException {
         if (onnxFile == null || !onnxFile.isFile()) {
             throw new IOException("Select a valid ONNX model file.");
@@ -280,16 +280,6 @@ public final class OnnxLastFloatInitializerReader {
 
     private static long[] append(long[] source, long value) {
         long[] result = new long[source.length + 1];
-        System.arraycopy(source, 0, result, 0, source.length);
-        result[source.length] = value;
-        return result;
-    }
-
-    private static float[] append(float[] source, float value) {
-        if (source == null) {
-            source = new float[0];
-        }
-        float[] result = new float[source.length + 1];
         System.arraycopy(source, 0, result, 0, source.length);
         result[source.length] = value;
         return result;
