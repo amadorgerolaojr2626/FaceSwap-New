@@ -125,10 +125,14 @@ public final class VideoFrameAnalyzer {
         int width = source.getWidth();
         int height = source.getHeight();
         int edge = Math.max(width, height);
-        if (edge <= maxEdge) return source;
-        float scale = maxEdge / (float) edge;
-        int outWidth = Math.max(1, Math.round(width * scale));
-        int outHeight = Math.max(1, Math.round(height * scale));
+        float scale = edge > maxEdge ? maxEdge / (float) edge : 1f;
+        int outWidth = Math.max(2, Math.round(width * scale));
+        int outHeight = Math.max(2, Math.round(height * scale));
+        // H.264 YUV420 encoders require even frame dimensions. Apply this
+        // before detection so selected face coordinates match the stored frame.
+        if ((outWidth & 1) != 0) outWidth--;
+        if ((outHeight & 1) != 0) outHeight--;
+        if (outWidth == width && outHeight == height) return source;
         return Bitmap.createScaledBitmap(source, outWidth, outHeight, true);
     }
 
