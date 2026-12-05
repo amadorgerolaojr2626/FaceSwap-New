@@ -104,6 +104,9 @@ public final class VideoMp4Exporter {
             queueEndOfStream(encoder);
             while (!state.eos) drain(encoder, muxer, true, state);
             if (!state.started) throw new IllegalStateException("H.264 encoder produced no MP4 track.");
+            if (state.outputSamples == 0) {
+                throw new IllegalStateException("H.264 encoder produced an MP4 track but zero video samples. Check input frame submission.");
+            }
         } finally {
             if (encoder != null) {
                 try { encoder.stop(); } catch (Exception ignored) { }
@@ -163,6 +166,7 @@ public final class VideoMp4Exporter {
         int track = -1;
         boolean started;
         boolean eos;
+        int outputSamples;
     }
 
     private static void queueBitmap(MediaCodec codec, Bitmap bitmap, long ptsUs) throws Exception {
@@ -175,7 +179,10 @@ public final class VideoMp4Exporter {
             // Submit the input while its Image is still open. Closing the Image
             // before queueInputBuffer can release the backing storage on some
             // vendor codecs, resulting in an MP4 containing a track but no frames.
-            codec.queueInputBuffer(index, 0, 0, ptsUs, 0);
+            // Image planes contain the raw YUV frame; a zero-sized queued buffer
+            // tells MediaCodec that there are no valid input bytes.
+            int inputSize = Math.multiplyExact(bitmap.getWidth(), bitmap.getHeight()) * 3 / 2;
+            codec.queueInputBuffer(index, 0, inputSize, ptsUs, 0);
         } finally {
             image.close();
         }
@@ -215,6 +222,7 @@ public final class VideoMp4Exporter {
                 output.position(info.offset);
                 output.limit(info.offset + info.size);
                 muxer.writeSampleData(state.track, output, info);
+                state.outputSamples++;
             }
             if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) state.eos = true;
             codec.releaseOutputBuffer(outputIndex, false);
