@@ -132,12 +132,27 @@ public final class VideoMp4Exporter {
             String duration = check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
             String width = check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
             String height = check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
-            if (mime == null || !mime.startsWith("video/")
-                    || duration == null || Long.parseLong(duration) <= 0
-                    || width == null || height == null
-                    || Integer.parseInt(width) < 2 || Integer.parseInt(height) < 2
-                    || check.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) == null) {
-                throw new IllegalStateException("Android could not decode the exported MP4 video track.");
+            Bitmap probe = null;
+            boolean frameDecoded = false;
+            try {
+                probe = check.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                frameDecoded = probe != null;
+            } finally {
+                if (probe != null && !probe.isRecycled()) probe.recycle();
+            }
+            boolean validMime = mime != null && mime.startsWith("video/");
+            boolean validDuration = false;
+            boolean validDimensions = false;
+            try { validDuration = duration != null && Long.parseLong(duration) > 0; }
+            catch (NumberFormatException ignored) { }
+            try {
+                validDimensions = width != null && height != null
+                        && Integer.parseInt(width) >= 2 && Integer.parseInt(height) >= 2;
+            } catch (NumberFormatException ignored) { }
+            if (!validMime || !validDuration || !validDimensions || !frameDecoded) {
+                throw new IllegalStateException("MP4 validation details: mime=" + mime
+                        + ", durationMs=" + duration + ", width=" + width + ", height=" + height
+                        + ", firstFrameDecoded=" + frameDecoded + ", bytes=" + file.length());
             }
         } finally {
             try { check.release(); } catch (Exception ignored) { }
