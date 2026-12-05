@@ -40,7 +40,6 @@ public final class VideoMp4Exporter {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         MediaCodec encoder = null;
         MediaMuxer muxer = null;
-        boolean muxerStarted = false;
         int encodedFrames = 0;
         try {
             retriever.setDataSource(context, inputUri);
@@ -72,6 +71,7 @@ public final class VideoMp4Exporter {
             encoder.start();
             muxer = new MediaMuxer(outputFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 
+            MuxState state = new MuxState();
             try (VideoFrameSwapProcessor processor = new VideoFrameSwapProcessor(
                     detectorModel, arcFaceModel, swapperModel, swapperModel,
                     firstFrame, selectedTargetFace, weight, featherPixels)) {
@@ -97,15 +97,13 @@ public final class VideoMp4Exporter {
                         if (swapped != null && !swapped.isRecycled()) swapped.recycle();
                         if (decoded != firstFrame && !decoded.isRecycled()) decoded.recycle();
                     }
-                    drain(encoder, muxer, false, new MuxState());
+                    drain(encoder, muxer, false, state);
                 }
             }
 
             queueEndOfStream(encoder);
-            MuxState state = new MuxState();
             while (!state.eos) drain(encoder, muxer, true, state);
             if (!state.started) throw new IllegalStateException("H.264 encoder produced no MP4 track.");
-            muxerStarted = state.started;
             return encodedFrames;
         } finally {
             if (encoder != null) {
