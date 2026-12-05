@@ -33,7 +33,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private TextView status;
     private Button inspectButton;
-    private File selectedModel;
+    private volatile File selectedModel;
+    private volatile boolean consentAcknowledged;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -95,6 +96,7 @@ public final class MainActivity extends Activity {
         root.addView(note, noteParams);
 
         consent.setOnCheckedChangeListener((button, checked) -> {
+            consentAcknowledged = checked;
             chooseButton.setEnabled(checked);
             inspectButton.setEnabled(checked && selectedModel != null);
         });
@@ -144,7 +146,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     status.setText("Model copied locally (" + modelFile.length()
                             + " bytes). Ready to inspect its ONNX graph.");
-                    inspectButton.setEnabled(true);
+                    inspectButton.setEnabled(consentAcknowledged);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> status.setText("Model import failed: " + error.getMessage()));
@@ -153,7 +155,7 @@ public final class MainActivity extends Activity {
     }
 
     private void inspectSelectedModel() {
-        if (selectedModel == null || !selectedModel.isFile()) return;
+        if (!consentAcknowledged || selectedModel == null || !selectedModel.isFile()) return;
         inspectButton.setEnabled(false);
         status.setText("Inspecting ONNX graph on-device…");
         executor.execute(() -> {
