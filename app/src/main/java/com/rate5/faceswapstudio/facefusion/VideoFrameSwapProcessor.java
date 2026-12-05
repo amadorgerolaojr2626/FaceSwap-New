@@ -1,0 +1,118 @@
+package com.rate5.faceswapstudio.facefusion;
+
+import android.graphics.Bitmap;
+
+import java.io.File;
+import java.util.List;
+
+/**
+ * Per-frame FaceFusion swap stage for a selected, consenting video subject.
+ * Reuses the existing SCRFD + ArcFace + INSwapper pipeline on each frame.
+ * The first-frame face location is used as a lightweight continuity anchor;
+ * callers must not treat this as a substitute for a production tracker.
+ */
+public final class VideoFrameSwapProcessor implements AutoCloseable {
+    private final ScrfdFaceDetector detector;
+    private final ArcFaceOnnxRunner arcFace;
+    private final InSwapperOnnxRunner swapper;
+    private final float[] emap;
+    private final float weight;
+    private final int featherPixels;
+    private final float anchorX;
+    private final float anchorY;
+    private final float anchorWidth;
+    private final float anchorHeight;
+    private boolean closed;
+
+    public VideoFrameSwapProcessor(File detectorModel, File arcFaceModel,
+                                   File swapperModel, File swapperModelForEmap,
+                                   Bitmap firstFrame,
+                                   ScrfdOutputDecoder.Detection selectedFirstFrameFace,
+                                   float faceSwapperWeight, int featherPixels)
+            throws Exception {
+        if (detectorModel == null || arcFaceModel == null || swapperModel == null
+                || swapperModelForEmap == null || firstFrame == null
+                || selectedFirstFrameFace == null) {
+            throw new IllegalArgumentException("Models, first frame, and selected target face are required.");
+        }
+        detector = new ScrfdFaceDetector(detectorModel.getAbsolutePath(), 640, 640);
+        ArcFaceOnnxRunner arc = null;
+        InSwapperOnnxRunner ins = null;
+        try {
+            arc = new ArcFaceOnnxRunner(arcFaceModel.getAbsolutePath());
+            ins = new InSwapperOnnxRunner(swapperModel.getAbsolutePath());
+            emap = OnnxLastFloatInitializerReader.extractInSwapperEmap(swapperModelForEmap);
+            arcFace = arc;
+            swapper = ins;
+        } catch (Exception error) {
+            if (arc != null) try { arc.close(); } catch (Exception ignored) { }
+            if (ins != null) try { ins.close(); } catch (Exception ignored) { }
+            try { detector.close(); } catch (Exception ignored) { }
+            throw error;
+        }
+        weight = faceSwapperWeight;
+        this.featherPixels = featherPixels;
+        anchorX = centerX(selectedFirstFrameFace) / firstFrame.getWidth();
+        anchorY = centerY(selectedFirstFrameFace) / firstFrame.getHeight();
+        anchorWidth = (selectedFirstFrameFace.box[2] - selectedFirstFrameFace.box[0])
+                / firstFrame.getWidth();
+        anchorHeight = (selectedFirstFrameFace.box[3] - selectedFirstFrameFace.box[1])
+                / firstFrame.getHeight();
+    }
+
+    /** Returns a new swapped frame, or null when no suitable target face is found. */
+    public synchronized Bitmap process(Bitmap frame, Bitmap sourceImage,
+                                       ScrfdOutputDecoder.Detection sourceFace)
+            throws Exception {
+        if (closed) throw new IllegalStateException("Video frame processor is closed.");
+        if (frame == null || sourceImage == null || sourceFace == null) {
+            throw new IllegalArgumentException("Frame and selected source face are required.");
+        }
+        List<ScrfdOutputDecoder.Detection> faces = detector.detect(frame, 0.5f);
+        ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
+        if (targetFace == null) return null;
+        return FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                sourceImage, sourceFace, frame, targetFace,
+                arcFace, swapper, emap, weight, featherPixels);
+    }
+
+    private ScrfdOutputDecoder.Detection chooseTrackedFace(
+            List<ScrfdOutputDecoder.Detection> faces, Bitmap frame) {
+        ScrfdOutputDecoder.Detection best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (ScrfdOutputDecoder.Detection face : faces) {
+            double x = centerX(face) / frame.getWidth();
+            double y = centerY(face) / frame.getHeight();
+            double w = (face.box[2] - face.box[0]) / frame.getWidth();
+            double h = (face.box[3] - face.box[1]) / frame.getHeight();
+            double position = Math.hypot(x - anchorX, y - anchorY);
+            double scale = Math.abs(Math.log(Math.max(0.01, w) / Math.max(0.01, anchorWidth)))
+                    + Math.abs(Math.log(Math.max(0.01, h) / Math.max(0.01, anchorHeight)));
+            double distance = position + 0.12 * scale;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = face;
+            }
+        }
+        // Refuse a distant match instead of silently swapping a different person.
+        return bestDistance <= 0.22 ? best : null;
+    }
+
+    private static float centerX(ScrfdOutputDecoder.Detection face) {
+        return (face.box[0] + face.box[2]) * 0.5f;
+    }
+
+    private static float centerY(ScrfdOutputDecoder.Detection face) {
+        return (face.box[1] + face.box[3]) * 0.5f;
+    }
+
+    @Override public synchronized void close() throws Exception {
+        if (closed) return;
+        closed = true;
+        Exception failure = null;
+        try { detector.close(); } catch (Exception error) { failure = error; }
+        try { arcFace.close(); } catch (Exception error) { if (failure == null) failure = error; }
+        try { swapper.close(); } catch (Exception error) { if (failure == null) failure = error; }
+        if (failure != null) throw failure;
+    }
+}
