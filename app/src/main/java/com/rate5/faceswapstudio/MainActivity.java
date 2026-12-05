@@ -427,9 +427,9 @@ public final class MainActivity extends Activity {
                 ModelAssetStore.InstallResult result = ModelAssetStore.install(
                         getApplicationContext(), uri, asset);
                 runOnUiThread(() -> {
-                    status.setText(asset.name() + " model installed; tensor signature checked.\\n"
+                    status.setText(asset.name() + " model installed; tensor signature checked.\n"
                             + "SHA-256: " + result.sha256
-                            + "\\nCompatibility check only; provenance and license are not verified.");
+                            + "\nCompatibility check only; provenance and license are not verified.");
                     updateControls();
                 });
             } catch (Exception error) {
