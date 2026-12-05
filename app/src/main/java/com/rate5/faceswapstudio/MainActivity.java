@@ -1,6 +1,7 @@
 package com.rate5.faceswapstudio;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -16,10 +17,14 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.rate5.faceswapstudio.facefusion.ModelAssetStore;
+import com.rate5.faceswapstudio.facefusion.ScrfdFaceDetector;
+import com.rate5.faceswapstudio.facefusion.ScrfdOutputDecoder;
 
 import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Local-only image selection screen for the FaceFusion Android port.
@@ -30,6 +35,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_SOURCE_IMAGE = 4201;
     private static final int REQUEST_TARGET_IMAGE = 4202;
     private static final int PREVIEW_MAX_EDGE = 960;
+    private static final int WORKING_MAX_EDGE = 1600;
     private static final int REQUEST_SCRFD_MODEL = 4203;
     private static final int REQUEST_ARCFACE_MODEL = 4204;
     private static final int REQUEST_INSWAPPER_MODEL = 4205;
@@ -37,6 +43,12 @@ public final class MainActivity extends Activity {
 
     private Uri sourceUri;
     private Uri targetUri;
+    private Bitmap sourceBitmap;
+    private Bitmap targetBitmap;
+    private List<ScrfdOutputDecoder.Detection> sourceFaces = new ArrayList<>();
+    private List<ScrfdOutputDecoder.Detection> targetFaces = new ArrayList<>();
+    private int selectedSourceFace = -1;
+    private int selectedTargetFace = -1;
     private ImageView sourcePreview;
     private ImageView targetPreview;
     private TextView sourceLabel;
@@ -45,6 +57,8 @@ public final class MainActivity extends Activity {
     private Button chooseSourceButton;
     private Button chooseTargetButton;
     private Button detectButton;
+    private Button chooseSourceFaceButton;
+    private Button chooseTargetFaceButton;
     private CheckBox consent;
 
     @Override
@@ -107,10 +121,26 @@ public final class MainActivity extends Activity {
         root.addView(sectionTitle("4. Face selection and swap"));
         detectButton = new Button(this);
         detectButton.setText("Detect faces");
-        detectButton.setEnabled(false);
-        detectButton.setOnClickListener(view -> status.setText(
-                "Face detection is not ready yet. The exact SCRFD, ArcFace, and INSwapper model assets must be installed and validated first."));
+        boolean imagesReady = sourceUri != null && targetUri != null;
+        java.io.File detector = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
+        detectButton.setEnabled(allowed && imagesReady && detector.isFile());
+        if (chooseSourceFaceButton != null) {
+            chooseSourceFaceButton.setEnabled(!sourceFaces.isEmpty());
+            chooseTargetFaceButton.setEnabled(!targetFaces.isEmpty());
+        }
+        detectButton.setOnClickListener(view -> detectFaces());
         root.addView(detectButton, matchWrap());
+        chooseSourceFaceButton = new Button(this);
+        chooseSourceFaceButton.setText("Select source face");
+        chooseSourceFaceButton.setEnabled(false);
+        chooseSourceFaceButton.setOnClickListener(view -> showFaceChoices(true));
+        root.addView(chooseSourceFaceButton, matchWrap());
+        chooseTargetFaceButton = new Button(this);
+        chooseTargetFaceButton.setText("Select target face");
+        chooseTargetFaceButton.setEnabled(false);
+        chooseTargetFaceButton.setOnClickListener(view -> showFaceChoices(false));
+        root.addView(chooseTargetFaceButton, matchWrap());
 
         status = label("Select both images and acknowledge permission. Model setup is still in progress.");
         LinearLayout.LayoutParams statusParams = matchWrap();
@@ -159,10 +189,16 @@ public final class MainActivity extends Activity {
             Bitmap preview = decodePreview(uri);
             if (requestCode == REQUEST_SOURCE_IMAGE) {
                 sourceUri = uri;
+                sourceBitmap = null;
+                sourceFaces.clear();
+                selectedSourceFace = -1;
                 sourcePreview.setImageBitmap(preview);
                 sourceLabel.setText("Source image selected.");
             } else if (requestCode == REQUEST_TARGET_IMAGE) {
                 targetUri = uri;
+                targetBitmap = null;
+                targetFaces.clear();
+                selectedTargetFace = -1;
                 targetPreview.setImageBitmap(preview);
                 targetLabel.setText("Target image selected.");
             } else {
@@ -173,6 +209,103 @@ public final class MainActivity extends Activity {
         } catch (Exception error) {
             status.setText("Could not open image: " + error.getMessage());
         }
+    }
+
+    private Bitmap decodeWorkingImage(Uri uri) throws Exception {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IllegalStateException("Could not open image.");
+            BitmapFactory.decodeStream(input, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw new IllegalArgumentException("Selected file is not a readable image.");
+        }
+        int sample = 1;
+        while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > WORKING_MAX_EDGE) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IllegalStateException("Could not reopen image.");
+            Bitmap bitmap = BitmapFactory.decodeStream(input, null, options);
+            if (bitmap == null) throw new IllegalArgumentException("Could not decode image.");
+            return bitmap;
+        }
+    }
+
+    private void detectFaces() {
+        if (sourceUri == null || targetUri == null || !consent.isChecked()) return;
+        java.io.File detectorFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
+        if (!detectorFile.isFile()) {
+            status.setText("Install the SCRFD detector model first.");
+            return;
+        }
+        detectButton.setEnabled(false);
+        status.setText("Loading images and detecting faces on this device…");
+        modelExecutor.execute(() -> {
+            Bitmap source = null;
+            Bitmap target = null;
+            try (ScrfdFaceDetector detector = new ScrfdFaceDetector(
+                    detectorFile.getAbsolutePath(), 640, 640)) {
+                source = decodeWorkingImage(sourceUri);
+                target = decodeWorkingImage(targetUri);
+                List<ScrfdOutputDecoder.Detection> foundSource = detector.detect(source, 0.5f);
+                List<ScrfdOutputDecoder.Detection> foundTarget = detector.detect(target, 0.5f);
+                Bitmap finalSource = source;
+                Bitmap finalTarget = target;
+                runOnUiThread(() -> {
+                    sourceBitmap = finalSource;
+                    targetBitmap = finalTarget;
+                    sourceFaces = foundSource;
+                    targetFaces = foundTarget;
+                    selectedSourceFace = -1;
+                    selectedTargetFace = -1;
+                    sourcePreview.setImageBitmap(finalSource);
+                    targetPreview.setImageBitmap(finalTarget);
+                    status.setText("SCRFD found " + foundSource.size() + " source face(s) and "
+                            + foundTarget.size() + " target face(s). Select one face in each image.");
+                    chooseSourceFaceButton.setEnabled(!foundSource.isEmpty());
+                    chooseTargetFaceButton.setEnabled(!foundTarget.isEmpty());
+                    updateControls();
+                });
+            } catch (Exception error) {
+                if (source != null && source != sourceBitmap && !source.isRecycled()) source.recycle();
+                if (target != null && target != targetBitmap && !target.isRecycled()) target.recycle();
+                runOnUiThread(() -> status.setText("Face detection failed: "
+                        + error.getClass().getSimpleName() + ": " + error.getMessage()));
+            }
+        });
+    }
+
+    private void showFaceChoices(boolean source) {
+        List<ScrfdOutputDecoder.Detection> faces = source ? sourceFaces : targetFaces;
+        if (faces.isEmpty()) return;
+        String[] choices = new String[faces.size()];
+        for (int i = 0; i < faces.size(); i++) {
+            ScrfdOutputDecoder.Detection face = faces.get(i);
+            choices[i] = String.format(java.util.Locale.US,
+                    "Face %d • confidence %.2f • x %.0f–%.0f, y %.0f–%.0f",
+                    i + 1, face.score, face.box[0], face.box[2], face.box[1], face.box[3]);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(source ? "Choose source face" : "Choose target face")
+                .setSingleChoiceItems(choices, source ? selectedSourceFace : selectedTargetFace,
+                        (dialog, which) -> {
+                            if (source) {
+                                selectedSourceFace = which;
+                                status.setText("Source face " + (which + 1) + " selected.");
+                            } else {
+                                selectedTargetFace = which;
+                                status.setText("Target face " + (which + 1) + " selected.");
+                            }
+                            dialog.dismiss();
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void addModelButton(LinearLayout root, String title, int requestCode) {
