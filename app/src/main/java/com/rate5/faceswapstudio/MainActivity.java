@@ -48,10 +48,12 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_ARCFACE_MODEL = 4204;
     private static final int REQUEST_INSWAPPER_MODEL = 4205;
     private static final int REQUEST_SAVE_RESULT = 4206;
+    private static final int REQUEST_TARGET_VIDEO = 4207;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
     private Uri targetUri;
+    private Uri targetVideoUri;
     private Bitmap sourceBitmap;
     private Bitmap targetBitmap;
     private List<ScrfdOutputDecoder.Detection> sourceFaces = new ArrayList<>();
@@ -65,6 +67,8 @@ public final class MainActivity extends Activity {
     private TextView status;
     private Button chooseSourceButton;
     private Button chooseTargetButton;
+    private Button chooseTargetVideoButton;
+    private Button analyzeVideoButton;
     private Button detectButton;
     private Button chooseSourceFaceButton;
     private Button chooseTargetFaceButton;
@@ -128,6 +132,15 @@ public final class MainActivity extends Activity {
         chooseTargetButton.setText("Choose target image");
         chooseTargetButton.setOnClickListener(view -> chooseImage(REQUEST_TARGET_IMAGE));
         root.addView(chooseTargetButton, matchWrap());
+        chooseTargetVideoButton = new Button(this);
+        chooseTargetVideoButton.setText("Choose target MP4 video");
+        chooseTargetVideoButton.setOnClickListener(view -> chooseTargetVideo());
+        root.addView(chooseTargetVideoButton, matchWrap());
+        analyzeVideoButton = new Button(this);
+        analyzeVideoButton.setText("Analyze first 2 seconds (720p, 5 fps)");
+        analyzeVideoButton.setEnabled(false);
+        analyzeVideoButton.setOnClickListener(view -> analyzeSelectedVideo());
+        root.addView(analyzeVideoButton, matchWrap());
 
         root.addView(sectionTitle("3. Install FaceFusion models"));
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
@@ -221,6 +234,14 @@ public final class MainActivity extends Activity {
         appendLog("File selected for request " + requestCode + ": " + getDisplayName(uri));
         if (requestCode == REQUEST_SAVE_RESULT) {
             saveResultToUri(uri);
+            return;
+        }
+        if (requestCode == REQUEST_TARGET_VIDEO) {
+            try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (SecurityException ignored) { }
+            targetVideoUri = uri;
+            setStatus("Target MP4 selected. Choose your source image, then analyze the first 2 seconds.");
+            updateControls();
             return;
         }
         if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
