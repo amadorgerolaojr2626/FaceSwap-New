@@ -154,7 +154,7 @@ public final class MainActivity extends Activity {
         saveButton.setOnClickListener(view -> chooseSaveLocation());
         root.addView(saveButton, matchWrap());
 
-        status = label("Select both images and acknowledge permission. Model setup is still in progress.");
+        status = label("Select both images, acknowledge permission, and install the three required models.");
         LinearLayout.LayoutParams statusParams = matchWrap();
         statusParams.topMargin = dp(14);
         root.addView(status, statusParams);
@@ -226,7 +226,7 @@ public final class MainActivity extends Activity {
             } else {
                 return;
             }
-            status.setText("Image selected locally. Face detection and model inference are not enabled yet.");
+            status.setText("Image selected locally. Install the models, then run face detection.");
             updateControls();
         } catch (Exception error) {
             status.setText("Could not open image: " + error.getMessage());
