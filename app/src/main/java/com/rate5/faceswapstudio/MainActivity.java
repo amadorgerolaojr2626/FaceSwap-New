@@ -259,10 +259,10 @@ public final class MainActivity extends Activity {
             } else {
                 return;
             }
-            status.setText("Image selected locally. Install the models, then run face detection.");
+            setStatus("Image selected locally. Install the models, then run face detection.");
             updateControls();
         } catch (Exception error) {
-            status.setText("Could not open image: " + error.getMessage());
+            setStatus("Could not open image: " + error.getMessage());
         }
     }
 
@@ -296,11 +296,11 @@ public final class MainActivity extends Activity {
         java.io.File detectorFile = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.SCRFD);
         if (!detectorFile.isFile()) {
-            status.setText("Install the SCRFD detector model first.");
+            setStatus("Install the SCRFD detector model first.");
             return;
         }
         detectButton.setEnabled(false);
-        status.setText("Loading images and detecting faces on this device…");
+        setStatus("Loading images and detecting faces on this device…");
         modelExecutor.execute(() -> {
             Bitmap source = null;
             Bitmap target = null;
@@ -321,7 +321,7 @@ public final class MainActivity extends Activity {
                     selectedTargetFace = -1;
                     sourcePreview.setImageBitmap(finalSource);
                     targetPreview.setImageBitmap(finalTarget);
-                    status.setText("SCRFD found " + foundSource.size() + " source face(s) and "
+                    setStatus("SCRFD found " + foundSource.size() + " source face(s) and "
                             + foundTarget.size() + " target face(s). Select one face in each image.");
                     chooseSourceFaceButton.setEnabled(!foundSource.isEmpty());
                     chooseTargetFaceButton.setEnabled(!foundTarget.isEmpty());
@@ -331,7 +331,7 @@ public final class MainActivity extends Activity {
                 if (source != null && source != sourceBitmap && !source.isRecycled()) source.recycle();
                 if (target != null && target != targetBitmap && !target.isRecycled()) target.recycle();
                 runOnUiThread(() -> {
-                    status.setText("Face detection failed: "
+                    setStatus("Face detection failed: "
                             + error.getClass().getSimpleName() + ": " + error.getMessage());
                     updateControls();
                 });
@@ -355,10 +355,10 @@ public final class MainActivity extends Activity {
                         (dialog, which) -> {
                             if (source) {
                                 selectedSourceFace = which;
-                                status.setText("Source face " + (which + 1) + " selected.");
+                                setStatus("Source face " + (which + 1) + " selected.");
                             } else {
                                 selectedTargetFace = which;
-                                status.setText("Target face " + (which + 1) + " selected.");
+                                setStatus("Target face " + (which + 1) + " selected.");
                             }
                             updateControls();
                             dialog.dismiss();
@@ -375,7 +375,7 @@ public final class MainActivity extends Activity {
         java.io.File swapperFile = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
         if (!arcFaceFile.isFile() || !swapperFile.isFile()) {
-            status.setText("Install and validate the ArcFace and INSwapper models first.");
+            setStatus("Install and validate the ArcFace and INSwapper models first.");
             return;
         }
         final Bitmap source = sourceBitmap;
@@ -383,7 +383,7 @@ public final class MainActivity extends Activity {
         final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
         final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
         swapButton.setEnabled(false);
-        status.setText("Running FaceFusion ArcFace + INSwapper locally. This may take a while…");
+        setStatus("Running FaceFusion ArcFace + INSwapper locally. This may take a while…");
         modelExecutor.execute(() -> {
             try (com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner arcFace =
                          new com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner(arcFaceFile.getAbsolutePath());
@@ -398,12 +398,12 @@ public final class MainActivity extends Activity {
                     resultBitmap = composed;
                     resultPreview.setImageBitmap(composed);
                     saveButton.setEnabled(true);
-                    status.setText("Still-image swap finished on this device. Review the result before saving.");
+                    setStatus("Still-image swap finished on this device. Review the result before saving.");
                     updateControls();
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
-                    status.setText("Face swap failed: " + error.getClass().getSimpleName()
+                    setStatus("Face swap failed: " + error.getClass().getSimpleName()
                             + ": " + error.getMessage());
                     updateControls();
                 });
@@ -427,9 +427,9 @@ public final class MainActivity extends Activity {
             if (!resultBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
                 throw new IllegalStateException("PNG encoding failed.");
             }
-            status.setText("Result saved. Make sure sharing or publishing it is consistent with everyone's permission.");
+            setStatus("Result saved. Make sure sharing or publishing it is consistent with everyone's permission.");
         } catch (Exception error) {
-            status.setText("Could not save result: " + error.getMessage());
+            setStatus("Could not save result: " + error.getMessage());
         }
     }
 
@@ -468,7 +468,7 @@ public final class MainActivity extends Activity {
         final String selectedName = getDisplayName(uri);
         TextView modelLabel = modelLabels.get(requestCode);
         if (modelLabel != null) modelLabel.setText("Selected: " + selectedName + " — validating…");
-        status.setText("Copying and validating " + selectedName + " for " + asset.name() + " locally...");
+        setStatus("Copying and validating " + selectedName + " for " + asset.name() + " locally...");
         modelExecutor.execute(() -> {
             try {
                 ModelAssetStore.InstallResult result = ModelAssetStore.install(
@@ -476,21 +476,20 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     TextView label = modelLabels.get(requestCode);
                     if (label != null) label.setText("Installed: " + selectedName);
-                    status.setText(asset.name() + " model installed; tensor signature checked.\n"
+                    setStatus(asset.name() + " model installed; tensor signature checked.\n"
                             + "File: " + selectedName
                             + "\nSHA-256: " + result.sha256
                             + "\nCompatibility check only; provenance and license are not verified.");
                     updateControls();
                 });
             } catch (Exception error) {
-                android.util.Log.e("FaceSwapStudio", asset.name() + " model import failed", error);
                 String detail = describeError(error);
                 appendLog(asset.name() + " model import FAILED: " + detail);
                 android.util.Log.e("FaceSwapStudio", asset.name() + " model import failed", error);
                 runOnUiThread(() -> {
                     TextView label = modelLabels.get(requestCode);
                     if (label != null) label.setText("Failed: " + selectedName + " — " + detail);
-                    status.setText(asset.name() + " model was not installed.\n"
+                    setStatus(asset.name() + " model was not installed.\n"
                             + "File: " + selectedName + "\nReason: " + detail);
                     updateControls();
                 });
@@ -536,7 +535,7 @@ public final class MainActivity extends Activity {
         appendLog(message);
     }
 
-    private void appendLog(String message) {
+    private synchronized void appendLog(String message) {
         String entry = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
                 .format(new java.util.Date()) + "  " + message;
         android.util.Log.i("FaceSwapStudio", entry);
@@ -544,7 +543,10 @@ public final class MainActivity extends Activity {
             diagnosticLog.delete(0, diagnosticLog.length() - 9000);
         }
         diagnosticLog.append(entry).append('\n');
-        if (logView != null) logView.setText(diagnosticLog.toString());
+        final String snapshot = diagnosticLog.toString();
+        runOnUiThread(() -> {
+            if (logView != null) logView.setText(snapshot);
+        });
     }
 
     private void copyDiagnosticLogs() {
