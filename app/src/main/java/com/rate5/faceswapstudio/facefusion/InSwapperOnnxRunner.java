@@ -9,6 +9,7 @@ import ai.onnxruntime.TensorInfo;
 
 import java.nio.FloatBuffer;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -78,9 +79,8 @@ public final class InSwapperOnnxRunner implements AutoCloseable {
                     environment, FloatBuffer.wrap(sourceEmbedding), SOURCE_SHAPE);
              OnnxTensor targetTensor = OnnxTensor.createTensor(
                     environment, FloatBuffer.wrap(targetCrop), TARGET_SHAPE);
-             OrtSession.Result result = session.run(Map.of(
-                    "source", sourceTensor,
-                    "target", targetTensor), Collections.singleton(outputName))) {
+             OrtSession.Result result = session.run(createInputs(sourceTensor, targetTensor),
+                    Collections.singleton(outputName))) {
 
             Object value = result.get(outputName).get().getValue();
             if (!(value instanceof float[][][][])) {
@@ -104,6 +104,13 @@ public final class InSwapperOnnxRunner implements AutoCloseable {
             }
             return flattened;
         }
+    }
+
+    private static Map<String, OnnxTensor> createInputs(OnnxTensor source, OnnxTensor target) {
+        Map<String, OnnxTensor> inputs = new HashMap<>();
+        inputs.put("source", source);
+        inputs.put("target", target);
+        return inputs;
     }
 
     private static void validateTensor(Map<String, NodeInfo> nodes, String name, long[] expectedShape) {
