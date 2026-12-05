@@ -190,7 +190,33 @@ public final class OnnxLastFloatInitializerReader {
         return new TensorData(dims, dataType, values);
     }
 
-    private static float halfToFloat(short half) {\n        int bits = half & 0xffff;\n        int sign = (bits & 0x8000) << 16;\n        int exponent = (bits >>> 10) & 0x1f;\n        int fraction = bits & 0x03ff;\n        int floatBits;\n        if (exponent == 0) {\n            if (fraction == 0) {\n                floatBits = sign;\n            } else {\n                int e = -14;\n                while ((fraction & 0x0400) == 0) {\n                    fraction <<= 1;\n                    e--;\n                }\n                fraction &= 0x03ff;\n                floatBits = sign | ((e + 127) << 23) | (fraction << 13);\n            }\n        } else if (exponent == 0x1f) {\n            floatBits = sign | 0x7f800000 | (fraction << 13);\n        } else {\n            floatBits = sign | ((exponent - 15 + 127) << 23) | (fraction << 13);\n        }\n        return Float.intBitsToFloat(floatBits);\n    }\n\n    private static void skipField(RandomAccessFile file, int wireType, long end)
+    private static float halfToFloat(short half) {
+        int bits = half & 0xffff;
+        int sign = (bits & 0x8000) << 16;
+        int exponent = (bits >>> 10) & 0x1f;
+        int fraction = bits & 0x03ff;
+        int floatBits;
+        if (exponent == 0) {
+            if (fraction == 0) {
+                floatBits = sign;
+            } else {
+                int e = -14;
+                while ((fraction & 0x0400) == 0) {
+                    fraction <<= 1;
+                    e--;
+                }
+                fraction &= 0x03ff;
+                floatBits = sign | ((e + 127) << 23) | (fraction << 13);
+            }
+        } else if (exponent == 0x1f) {
+            floatBits = sign | 0x7f800000 | (fraction << 13);
+        } else {
+            floatBits = sign | ((exponent - 15 + 127) << 23) | (fraction << 13);
+        }
+        return Float.intBitsToFloat(floatBits);
+    }
+
+    private static void skipField(RandomAccessFile file, int wireType, long end)
             throws IOException {
         switch (wireType) {
             case 0:
@@ -233,8 +259,7 @@ public final class OnnxLastFloatInitializerReader {
         if (file.getFilePointer() + 4L > end) {
             throw new EOFException("Unexpected end of float_data.");
         }
-        return Integer.valueOf(Integer.reverseBytes(file.readInt())).floatValue()
-                ; // replaced below by raw IEEE-754 conversion
+        return Float.intBitsToFloat(Integer.reverseBytes(file.readInt()));
     }
 
     private static void seekForward(RandomAccessFile file, long count, long end)
