@@ -45,8 +45,26 @@ public class OnnxLastFloatInitializerReaderTest {
     }
 
     @Test
+    public void extractsPackedFloat32Data() throws Exception {
+        ByteArrayOutputStream packed = new ByteArrayOutputStream();
+        ByteBuffer values = ByteBuffer.allocate(512 * 512 * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 512 * 512; i++) {
+            values.putFloat(i == 0 ? 3.5f : (i == 1 ? -0.75f : 0.0f));
+        }
+        packed.write(values.array());
+
+        ByteArrayOutputStream tensor = new ByteArrayOutputStream();
+        writeLengthDelimited(tensor, 1, packedVarints(512, 512));
+        writeVarintField(tensor, 2, 1);
+        writeLengthDelimited(tensor, 4, packed.toByteArray());
+
+        float[] emap = extract(writeModel(tensor.toByteArray()));
+        assertEquals(3.5f, emap[0], 0.0f);
+        assertEquals(-0.75f, emap[1], 0.0f);
+    }
+
+    @Test
     public void rejectsWrongInitializerShape() throws Exception {
-        byte[] tensor = new byte[0];
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         writeLengthDelimited(body, 1, packedVarints(512, 256));
         writeVarintField(body, 2, 1);
