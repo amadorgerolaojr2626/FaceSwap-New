@@ -69,6 +69,7 @@ public final class MainActivity extends Activity {
     private Button chooseTargetButton;
     private Button chooseTargetVideoButton;
     private Button analyzeVideoButton;
+    private Button processVideoFrameButton;
     private Button detectButton;
     private Button chooseSourceFaceButton;
     private Button chooseTargetFaceButton;
@@ -141,6 +142,11 @@ public final class MainActivity extends Activity {
         analyzeVideoButton.setEnabled(false);
         analyzeVideoButton.setOnClickListener(view -> analyzeSelectedVideo());
         root.addView(analyzeVideoButton, matchWrap());
+        processVideoFrameButton = new Button(this);
+        processVideoFrameButton.setText("Swap selected first video frame");
+        processVideoFrameButton.setEnabled(false);
+        processVideoFrameButton.setOnClickListener(view -> processSelectedVideoFrame());
+        root.addView(processVideoFrameButton, matchWrap());
 
         root.addView(sectionTitle("3. Install FaceFusion models"));
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
@@ -377,6 +383,60 @@ public final class MainActivity extends Activity {
                 if (source != null && source != sourceBitmap && !source.isRecycled()) source.recycle();
                 runOnUiThread(() -> {
                     setStatus("Video analysis failed: " + error.getClass().getSimpleName()
+                            + ": " + error.getMessage());
+                    updateControls();
+                });
+            }
+        });
+    }
+
+
+    private void processSelectedVideoFrame() {
+        if (!consent.isChecked() || sourceUri == null || targetVideoUri == null
+                || sourceBitmap == null || targetBitmap == null
+                || selectedSourceFace < 0 || selectedTargetFace < 0) {
+            setStatus("Analyze the video, then select a source face and target face first.");
+            return;
+        }
+        java.io.File detectorFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
+        java.io.File arcFaceFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
+        java.io.File swapperFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile()) {
+            setStatus("Install all three FaceFusion models before processing a video frame.");
+            return;
+        }
+        final Bitmap source = sourceBitmap;
+        final Bitmap firstFrame = targetBitmap;
+        final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
+        final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
+        processVideoFrameButton.setEnabled(false);
+        setStatus("Running SCRFD + ArcFace + INSwapper on the selected video frame locally…");
+        modelExecutor.execute(() -> {
+            Bitmap swapped = null;
+            try (com.rate5.faceswapstudio.facefusion.VideoFrameSwapProcessor processor =
+                    new com.rate5.faceswapstudio.facefusion.VideoFrameSwapProcessor(
+                            detectorFile, arcFaceFile, swapperFile, swapperFile,
+                            firstFrame, targetFace, 0.5f, 12)) {
+                swapped = processor.process(firstFrame, source, sourceFace);
+                if (swapped == null) {
+                    throw new IllegalStateException("The selected target face could not be matched confidently in this frame.");
+                }
+                Bitmap finalSwapped = swapped;
+                runOnUiThread(() -> {
+                    resultBitmap = finalSwapped;
+                    resultPreview.setImageBitmap(finalSwapped);
+                    saveButton.setEnabled(true);
+                    setStatus("Video-frame swap test succeeded. This is a still-frame preview only; MP4 encoding and audio preservation are not implemented yet.");
+                    appendLog("Video frame inference and FaceFusion compositing succeeded; no MP4 was exported.");
+                    updateControls();
+                });
+            } catch (Exception error) {
+                if (swapped != null && swapped != resultBitmap && !swapped.isRecycled()) swapped.recycle();
+                runOnUiThread(() -> {
+                    setStatus("Video-frame swap failed: " + error.getClass().getSimpleName()
                             + ": " + error.getMessage());
                     updateControls();
                 });
@@ -746,6 +806,17 @@ public final class MainActivity extends Activity {
         if (analyzeVideoButton != null) {
             analyzeVideoButton.setEnabled(allowed && sourceUri != null
                     && targetVideoUri != null && videoDetector.isFile());
+        }
+
+        if (processVideoFrameButton != null) {
+            java.io.File videoArc = ModelAssetStore.getInstalledFile(
+                    getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
+            java.io.File videoSwapper = ModelAssetStore.getInstalledFile(
+                    getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+            processVideoFrameButton.setEnabled(allowed && sourceBitmap != null
+                    && targetBitmap != null && selectedSourceFace >= 0
+                    && selectedTargetFace >= 0 && videoDetector.isFile()
+                    && videoArc.isFile() && videoSwapper.isFile());
         }
         java.io.File detector = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.SCRFD);
