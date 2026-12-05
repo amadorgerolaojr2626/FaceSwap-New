@@ -32,25 +32,30 @@ public final class ScrfdOutputDecoder {
     }
 
     public static List<Detection> decode(
-            float[][] outputs, int inputWidth, int inputHeight,
+            float[][] outputs, int originalWidth, int originalHeight,
+            int detectorWidth, int detectorHeight,
             int resizedWidth, int resizedHeight, float scoreThreshold) {
         if (outputs == null || outputs.length != OUTPUT_COUNT) {
             throw new IllegalArgumentException("SCRFD must return nine ordered output tensors.");
         }
-        if (inputWidth <= 0 || inputHeight <= 0 || resizedWidth <= 0 || resizedHeight <= 0
-                || resizedWidth > inputWidth || resizedHeight > inputHeight
+        if (originalWidth <= 0 || originalHeight <= 0 || detectorWidth <= 0 || detectorHeight <= 0
+                || detectorWidth % 32 != 0 || detectorHeight % 32 != 0
+                || resizedWidth <= 0 || resizedHeight <= 0
+                || resizedWidth > detectorWidth || resizedHeight > detectorHeight
                 || scoreThreshold < 0.0f || scoreThreshold > 1.0f) {
             throw new IllegalArgumentException("Invalid SCRFD dimensions or score threshold.");
         }
 
         List<Detection> detections = new ArrayList<>();
-        float scaleX = (float) inputWidth / resizedWidth;
-        float scaleY = (float) inputHeight / resizedHeight;
+        // FaceFusion scales detector coordinates back to the original frame,
+        // not to the square/padded detector tensor.
+        float scaleX = (float) originalWidth / resizedWidth;
+        float scaleY = (float) originalHeight / resizedHeight;
 
         for (int level = 0; level < STRIDES.length; level++) {
             int stride = STRIDES[level];
-            int gridWidth = inputWidth / stride;
-            int gridHeight = inputHeight / stride;
+            int gridWidth = detectorWidth / stride;
+            int gridHeight = detectorHeight / stride;
             int count = gridWidth * gridHeight * ANCHORS_PER_CELL;
             float[] scores = requireLength(outputs[level], count, "score");
             float[] boxes = requireLength(outputs[level + 3], count * 4, "box");
