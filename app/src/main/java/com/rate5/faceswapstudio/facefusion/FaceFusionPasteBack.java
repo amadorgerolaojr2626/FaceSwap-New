@@ -67,6 +67,11 @@ public final class FaceFusionPasteBack {
         }
 
         double[][] landmarkMask = buildLandmarkMask(targetLandmarks68, a, b, tx, c, d, ty);
+        // Apply restrained local unsharp masking only around detected eyes.
+        float[] eyeEnhancedRgb = landmarkMask != null
+                ? sharpenEyeDetails(generatedNchwRgb, cropSize, targetLandmarks68,
+                        a, b, tx, c, d, ty)
+                : generatedNchwRgb;
 
         int width = target.getWidth();
         int height = target.getHeight();
@@ -108,7 +113,7 @@ public final class FaceFusionPasteBack {
                         : faceMaskAlpha(cropX, cropY, cropSize, featherPixels);
                 if (alpha <= 0.0) continue;
 
-                int generated = sampleRgb(generatedNchwRgb, cropSize, cropX, cropY);
+                int generated = sampleRgb(eyeEnhancedRgb, cropSize, cropX, cropY);
                 int index = y * width + x;
                 base[index] = blend(base[index], generated, alpha);
             }
@@ -248,6 +253,62 @@ public final class FaceFusionPasteBack {
         if (!insidePolygon(leftEyeCrop[0], leftEyeCrop[1], polygon)
                 || !insidePolygon(rightEyeCrop[0], rightEyeCrop[1], polygon)) return null;
         return polygon;
+    }
+
+    /**
+     * Mild high-frequency lift inside eye-local ellipses. It cannot recover
+     * detail absent from the 128px model output, but can reduce softness from
+     * model output and resampling without globally sharpening facial skin.
+     */
+    private static float[] sharpenEyeDetails(float[] chw, int size, float[] points,
+            double a, double b, double tx, double c, double d, double ty) {
+        if (chw == null || points == null || points.length != 136 || size < 3) return chw;
+        double[] left = average(points, 36, 42);
+        double[] right = average(points, 42, 48);
+        double[] leftCrop = mapPoint(left[0], left[1], a, b, tx, c, d, ty);
+        double[] rightCrop = mapPoint(right[0], right[1], a, b, tx, c, d, ty);
+        double eyeDistance = distance(leftCrop, rightCrop);
+        if (!Double.isFinite(eyeDistance) || eyeDistance < 8.0) return chw;
+
+        double radiusX = Math.max(3.0, Math.min(10.0, eyeDistance * 0.24));
+        double radiusY = Math.max(2.0, Math.min(6.0, eyeDistance * 0.14));
+        double[][] centers = {leftCrop, rightCrop};
+        int plane = size * size;
+        float[] result = chw.clone();
+        double strength = 0.55;
+
+        for (double[] center : centers) {
+            int x1 = clamp((int) Math.floor(center[0] - radiusX - 1), 1, size - 1);
+            int y1 = clamp((int) Math.floor(center[1] - radiusY - 1), 1, size - 1);
+            int x2 = clamp((int) Math.ceil(center[0] + radiusX + 1), 1, size - 1);
+            int y2 = clamp((int) Math.ceil(center[1] + radiusY + 1), 1, size - 1);
+            for (int y = y1; y < y2; y++) {
+                for (int x = x1; x < x2; x++) {
+                    double nx = (x - center[0]) / radiusX;
+                    double ny = (y - center[1]) / radiusY;
+                    double radial = Math.sqrt(nx * nx + ny * ny);
+                    if (radial >= 1.0) continue;
+                    double gate = 1.0 - smoothstep(0.72, 1.0, radial);
+                    int index = y * size + x;
+                    for (int channel = 0; channel < 3; channel++) {
+                        int offset = channel * plane;
+                        double sum = 0.0;
+                        for (int ky = -1; ky <= 1; ky++) {
+                            for (int kx = -1; kx <= 1; kx++) {
+                                double weight = (kx == 0 ? 2.0 : 1.0)
+                                        * (ky == 0 ? 2.0 : 1.0);
+                                sum += chw[offset + (y + ky) * size + x + kx] * weight;
+                            }
+                        }
+                        double blurred = sum / 16.0;
+                        double original = chw[offset + index];
+                        double enhanced = original + 0.55 * gate * (original - blurred);
+                        result[offset + index] = (float) Math.max(0.0, Math.min(1.0, enhanced));
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     private static double[] average(float[] points, int start, int end) {
