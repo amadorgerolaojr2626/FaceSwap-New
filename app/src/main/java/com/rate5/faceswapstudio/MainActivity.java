@@ -102,7 +102,7 @@ public final class MainActivity extends Activity {
         root.addView(sectionTitle("3. Install FaceFusion models"));
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
         addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
-        addModelButton(root, "Install INSwapper 128", REQUEST_INSWAPPER_MODEL);
+        addModelButton(root, "Install INSwapper 128 FP16", REQUEST_INSWAPPER_MODEL);
 
         root.addView(sectionTitle("4. Face selection and swap"));
         detectButton = new Button(this);
