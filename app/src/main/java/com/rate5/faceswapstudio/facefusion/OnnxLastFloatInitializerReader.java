@@ -170,13 +170,21 @@ public final class OnnxLastFloatInitializerReader {
             throw new IOException("TensorProto.float_data is only supported for FLOAT32 tensors.");
         }
 
+        long elementCount = 1L;
+        for (long dimension : dims) {
+            if (dimension <= 0L || elementCount > Integer.MAX_VALUE / dimension) {
+                throw new IOException("ONNX initializer dimensions are invalid or too large.");
+            }
+            elementCount *= dimension;
+        }
         float[] values;
         if (rawDataStart >= 0L) {
             long bytesPerValue = dataType == ONNX_FLOAT16 ? 2L : 4L;
-            if (rawDataLength != 512L * 512L * bytesPerValue) {
-                throw new IOException("EMAP raw_data has an unexpected byte length.");
+            if (elementCount > Long.MAX_VALUE / bytesPerValue
+                    || rawDataLength != elementCount * bytesPerValue) {
+                throw new IOException("ONNX initializer raw_data length does not match its dimensions.");
             }
-            values = new float[512 * 512];
+            values = new float[(int) elementCount];
             file.seek(rawDataStart);
             byte[] chunk = new byte[(int) rawDataLength];
             file.readFully(chunk);
@@ -186,6 +194,9 @@ public final class OnnxLastFloatInitializerReader {
                         ? halfToFloat(buffer.getShort()) : buffer.getFloat();
             }
         } else {
+            if (floatData.size() != elementCount) {
+                throw new IOException("ONNX initializer float_data length does not match its dimensions.");
+            }
             values = new float[floatData.size()];
             for (int i = 0; i < values.length; i++) {
                 values[i] = floatData.get(i);
