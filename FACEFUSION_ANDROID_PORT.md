@@ -1,0 +1,37 @@
+# FaceFusion Android port plan
+
+## Fixed engine decision
+
+- Upstream reference: FaceFusion 3.9.2, commit `decc6c9d8f8e014878624452c6e8fe208726b4ec`.
+- Swapper: FaceFusion's `inswapper_128_fp16` model.
+- Do not substitute GHOST, SimSwap, or another swapper.
+- Android inference target: ONNX Runtime Android, CPU-first for broad ARM64 compatibility.
+
+## Required compatibility work
+
+This is a native Android port of the same model pipeline, not a claim that the desktop Python app can run unchanged as an APK.
+
+1. Inspect the pinned FaceFusion 3.9.2 source for the exact detector, face recognizer, landmark template, crop/warp, normalization, and swapper tensor contracts.
+2. Implement matching face detection and five-point landmark handling.
+3. Implement the matching ArcFace recognizer and embedding normalization.
+4. Load the original INSwapper ONNX graph and extract/use its trained EMAP matrix exactly as the upstream implementation does. Never replace it with an identity matrix or an unrelated embedding converter.
+5. Match FaceFusion's 128x128 swapper input preprocessing and output interpretation.
+6. Port mask generation, inverse affine warp, blending, and face selection.
+7. Validate still images against FaceFusion 3.9.2 desktop outputs before adding video.
+8. Add video frame processing and audio-preserving MP4 export only after still-image tests pass.
+
+## Model files and licensing
+
+Model weights are not committed to this repository. Verify each model's origin, hash, and license before downloading, bundling, or distributing it. FaceFusion's framework license does not automatically grant redistribution rights for every model asset. INSwapper/InsightFace assets are marked non-commercial in the upstream model metadata; review the actual terms before any distribution or commercial use.
+
+## Privacy
+
+The initial Android manifest intentionally declares no INTERNET permission. The first version should use local media and local inference only. Do not add network access or upload media as a shortcut for inference.
+
+## Safety
+
+Require users to have permission from everyone depicted. Do not build features for non-consensual intimate imagery or explicit sexual face swaps. A consent checkbox is only an acknowledgement and cannot prove consent.
+
+## Current status
+
+The repository now contains the Android app shell and ONNX Runtime dependency. No face detector, recognition model, INSwapper weights, EMAP handling, or compositing pipeline has been connected yet. The Start button is intentionally informational until those stages are implemented and tested.
