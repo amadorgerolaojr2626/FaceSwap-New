@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_TARGET_VIDEO = 4207;
     private static final int REQUEST_SAVE_VIDEO = 4208;
     private static final int REQUEST_ALL_MODELS = 4209;
+    private static final int REQUEST_2DFAN4_MODEL = 4210;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
@@ -167,6 +168,8 @@ public final class MainActivity extends Activity {
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
         addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
         addModelButton(root, "Install INSwapper 128 FP16", REQUEST_INSWAPPER_MODEL);
+        addModelButton(root, "Install optional 2DFAN4 68-point landmark model", REQUEST_2DFAN4_MODEL);
+        root.addView(label("Optional model for detailed jaw, cheek, eye, nose, and mouth landmarks. It will be validated first; it will not change the working swap mask until tested."), matchWrap());
 
         root.addView(sectionTitle("4. Face selection and swap"));
         detectButton = new Button(this);
@@ -251,7 +254,7 @@ public final class MainActivity extends Activity {
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
-                    || requestCode == REQUEST_INSWAPPER_MODEL) {
+                    || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL) {
                 appendLog("Model picker cancelled or returned no file (request " + requestCode + ").");
             }
             return;
@@ -275,7 +278,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
-                || requestCode == REQUEST_INSWAPPER_MODEL) {
+                || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL) {
             installModel(uri, requestCode);
             return;
         }
@@ -793,6 +796,8 @@ public final class MainActivity extends Activity {
                 asset = ModelAssetStore.Asset.ARCFACE;
             } else if (name.contains("reswapper") || name.contains("inswapper")) {
                 asset = ModelAssetStore.Asset.INSWAPPER;
+            } else if (name.contains("2dfan4")) {
+                asset = ModelAssetStore.Asset.TWODFAN4;
             }
             if (asset == null) {
                 unrecognized.add(getDisplayName(uri));
@@ -867,6 +872,7 @@ public final class MainActivity extends Activity {
             case SCRFD: return REQUEST_SCRFD_MODEL;
             case ARCFACE: return REQUEST_ARCFACE_MODEL;
             case INSWAPPER: return REQUEST_INSWAPPER_MODEL;
+            case TWODFAN4: return REQUEST_2DFAN4_MODEL;
             default: return -1;
         }
     }
@@ -887,8 +893,10 @@ public final class MainActivity extends Activity {
             asset = ModelAssetStore.Asset.SCRFD;
         } else if (requestCode == REQUEST_ARCFACE_MODEL) {
             asset = ModelAssetStore.Asset.ARCFACE;
-        } else {
+        } else if (requestCode == REQUEST_INSWAPPER_MODEL) {
             asset = ModelAssetStore.Asset.INSWAPPER;
+        } else {
+            asset = ModelAssetStore.Asset.TWODFAN4;
         }
         final String selectedName = getDisplayName(uri);
         TextView modelLabel = modelLabels.get(requestCode);

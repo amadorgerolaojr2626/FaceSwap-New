@@ -20,7 +20,8 @@ public final class ModelAssetStore {
     public enum Asset {
         SCRFD("scrfd_detector.onnx"),
         ARCFACE("arcface_recognizer.onnx"),
-        INSWAPPER("inswapper_128_fp16.onnx");
+        INSWAPPER("inswapper_128_fp16.onnx"),
+        TWODFAN4("2dfan4.onnx");
 
         final String filename;
         Asset(String filename) { this.filename = filename; }
@@ -102,6 +103,11 @@ public final class ModelAssetStore {
                 float[] emap = OnnxLastFloatInitializerReader.extractInSwapperEmap(model);
                 if (emap.length != 512 * 512) {
                     throw new IllegalArgumentException("INSwapper EMAP must contain 512 x 512 values.");
+                }
+                break;
+            case TWODFAN4:
+                try (TwoDfan4OnnxRunner ignored = new TwoDfan4OnnxRunner(model.getAbsolutePath())) {
+                    // Validate FaceFusion 2DFAN4 input and 68-point outputs.
                 }
                 break;
             default:
