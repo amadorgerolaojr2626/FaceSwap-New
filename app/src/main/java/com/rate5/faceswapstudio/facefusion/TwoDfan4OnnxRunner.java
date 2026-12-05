@@ -35,7 +35,7 @@ public final class TwoDfan4OnnxRunner implements AutoCloseable {
         } catch(Exception e){session.close();throw e;}
     }
     private static boolean dim(long a,long b){return a==-1||a==b;}
-    private void validateOutput(String name,int expected){
+    private void validateOutput(String name,int expected) throws OrtException {
         NodeInfo n=session.getOutputInfo().get(name);
         if(n==null||!(n.getInfo() instanceof TensorInfo)) throw new IllegalArgumentException("Invalid 2DFAN4 output "+name);
         TensorInfo t=(TensorInfo)n.getInfo(); if(t.type!=OnnxJavaType.FLOAT) throw new IllegalArgumentException("2DFAN4 outputs must be FLOAT.");
