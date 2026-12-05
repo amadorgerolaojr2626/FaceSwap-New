@@ -15,7 +15,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.rate5.faceswapstudio.facefusion.ModelAssetStore;
+
 import java.io.InputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Local-only image selection screen for the FaceFusion Android port.
@@ -26,6 +30,10 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_SOURCE_IMAGE = 4201;
     private static final int REQUEST_TARGET_IMAGE = 4202;
     private static final int PREVIEW_MAX_EDGE = 960;
+    private static final int REQUEST_SCRFD_MODEL = 4203;
+    private static final int REQUEST_ARCFACE_MODEL = 4204;
+    private static final int REQUEST_INSWAPPER_MODEL = 4205;
+    private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
     private Uri targetUri;
@@ -91,7 +99,12 @@ public final class MainActivity extends Activity {
         chooseTargetButton.setOnClickListener(view -> chooseImage(REQUEST_TARGET_IMAGE));
         root.addView(chooseTargetButton, matchWrap());
 
-        root.addView(sectionTitle("3. Face selection and swap"));
+        root.addView(sectionTitle("3. Install FaceFusion models"));
+        addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
+        addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
+        addModelButton(root, "Install INSwapper 128", REQUEST_INSWAPPER_MODEL);
+
+        root.addView(sectionTitle("4. Face selection and swap"));
         detectButton = new Button(this);
         detectButton.setText("Detect faces");
         detectButton.setEnabled(false);
@@ -130,6 +143,11 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
+                || requestCode == REQUEST_INSWAPPER_MODEL) {
+            installModel(uri, requestCode);
+            return;
+        }
         try {
             getContentResolver().takePersistableUriPermission(
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -155,6 +173,47 @@ public final class MainActivity extends Activity {
         } catch (Exception error) {
             status.setText("Could not open image: " + error.getMessage());
         }
+    }
+
+    private void addModelButton(LinearLayout root, String title, int requestCode) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setOnClickListener(view -> chooseModel(requestCode));
+        root.addView(button, matchWrap());
+    }
+
+    private void chooseModel(int requestCode) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, requestCode);
+    }
+
+    private void installModel(Uri uri, int requestCode) {
+        final ModelAssetStore.Asset asset;
+        if (requestCode == REQUEST_SCRFD_MODEL) {
+            asset = ModelAssetStore.Asset.SCRFD;
+        } else if (requestCode == REQUEST_ARCFACE_MODEL) {
+            asset = ModelAssetStore.Asset.ARCFACE;
+        } else {
+            asset = ModelAssetStore.Asset.INSWAPPER;
+        }
+        status.setText("Copying and validating " + asset.name() + " model locally...");
+        modelExecutor.execute(() -> {
+            try {
+                ModelAssetStore.InstallResult result = ModelAssetStore.install(
+                        getApplicationContext(), uri, asset);
+                runOnUiThread(() -> status.setText(
+                        asset.name() + " model installed; tensor signature checked.\n"
+                                + "SHA-256: " + result.sha256
+                                + "\nCompatibility check only; provenance and license are not verified."));
+            } catch (Exception error) {
+                runOnUiThread(() -> status.setText(
+                        asset.name() + " model was not installed: "
+                                + error.getClass().getSimpleName() + ": " + error.getMessage()));
+            }
+        });
     }
 
     private Bitmap decodePreview(Uri uri) throws Exception {
