@@ -28,8 +28,8 @@ import java.util.List;
 
 /**
  * Local-only image selection screen for the FaceFusion Android port.
- * Detection and swapping remain unavailable until the exact model assets
- * are installed and validated on-device.
+ * Face detection and still-image swapping are enabled only after compatible
+ * local model assets are imported and manually selected faces are confirmed.
  */
 public final class MainActivity extends Activity {
     private static final int REQUEST_SOURCE_IMAGE = 4201;
@@ -426,14 +426,18 @@ public final class MainActivity extends Activity {
             try {
                 ModelAssetStore.InstallResult result = ModelAssetStore.install(
                         getApplicationContext(), uri, asset);
-                runOnUiThread(() -> status.setText(
-                        asset.name() + " model installed; tensor signature checked.\n"
-                                + "SHA-256: " + result.sha256
-                                + "\nCompatibility check only; provenance and license are not verified."));
+                runOnUiThread(() -> {
+                    status.setText(asset.name() + " model installed; tensor signature checked.\\n"
+                            + "SHA-256: " + result.sha256
+                            + "\\nCompatibility check only; provenance and license are not verified.");
+                    updateControls();
+                });
             } catch (Exception error) {
-                runOnUiThread(() -> status.setText(
-                        asset.name() + " model was not installed: "
-                                + error.getClass().getSimpleName() + ": " + error.getMessage()));
+                runOnUiThread(() -> {
+                    status.setText(asset.name() + " model was not installed: "
+                            + error.getClass().getSimpleName() + ": " + error.getMessage());
+                    updateControls();
+                });
             }
         });
     }
