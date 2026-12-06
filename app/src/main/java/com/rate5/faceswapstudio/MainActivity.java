@@ -392,6 +392,15 @@ public final class MainActivity extends Activity {
         android.content.IntentFilter exportFilter = new android.content.IntentFilter(VideoExportForegroundService.ACTION_PROGRESS);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(exportProgressReceiver, exportFilter, RECEIVER_NOT_EXPORTED);
         else registerReceiver(exportProgressReceiver, exportFilter);
+        // Reconnect the visible progress UI to an export that continued while this Activity was paused or recreated.
+        int restoredPercent = VideoExportForegroundService.getLastProgressPercent();
+        boolean restoredRunning = VideoExportForegroundService.isExportRunning();
+        String restoredMessage = VideoExportForegroundService.getLastProgressMessage();
+        if (videoExportProgress != null) videoExportProgress.setProgress(restoredPercent);
+        if (videoExportProgressLabel != null) videoExportProgressLabel.setText(
+                (restoredMessage == null ? "Video export" : restoredMessage) + "  " + restoredPercent + "%");
+        if (cancelVideoExportButton != null) cancelVideoExportButton.setEnabled(restoredRunning);
+        if (exportVideoButton != null) exportVideoButton.setEnabled(!restoredRunning);
         updateControls();
     }
 
