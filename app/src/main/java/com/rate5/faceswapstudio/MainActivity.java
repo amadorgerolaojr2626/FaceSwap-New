@@ -928,8 +928,10 @@ Model weights have separate licenses; INSwapper is marked non-commercial.");
             asset = ModelAssetStore.Asset.ARCFACE;
         } else if (requestCode == REQUEST_INSWAPPER_MODEL) {
             asset = ModelAssetStore.Asset.INSWAPPER;
-        } else {
+        } else if (requestCode == REQUEST_2DFAN4_MODEL) {
             asset = ModelAssetStore.Asset.TWODFAN4;
+        } else {
+            asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;
         }
         final String selectedName = getDisplayName(uri);
         TextView modelLabel = modelLabels.get(requestCode);
