@@ -3,6 +3,7 @@ package com.rate5.faceswapstudio.facefusion;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.media.MediaCodec;
+import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaMuxer;
@@ -15,8 +16,8 @@ import java.util.List;
 
 /**
  * Local selected-segment MP4 exporter. It applies the approved face-swap
- * pipeline at a user-selected 5 or 24 FPS and encodes H.264 video.
- * Audio muxing and background-service execution are separate follow-up work.
+ * pipeline at a user-selected 5 or 24 FPS, then muxes the original audio
+ * segment when the input contains an audio track.
  */
 public final class VideoMp4Exporter {
     private static final long MIN_DURATION_US = 200_000L;
@@ -40,6 +41,9 @@ public final class VideoMp4Exporter {
         MediaCodec encoder = null;
         MediaMuxer muxer = null;
         int encodedFrames = 0;
+        long selectedStartUs = 0L;
+        long selectedEndUs = 0L;
+        File videoOnlyFile = new File(outputFile.getParentFile(), outputFile.getName() + ".video-only.mp4");
         try {
             retriever.setDataSource(context, inputUri);
             String durationValue = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
@@ -48,6 +52,8 @@ public final class VideoMp4Exporter {
             if (fps != 5 && fps != 24) throw new IllegalArgumentException("FPS must be 5 or 24.");
             long startUs = Math.max(0L, startMs * 1000L);
             long endUs = Math.min(durationMs * 1000L, endMs * 1000L);
+            selectedStartUs = startUs;
+            selectedEndUs = endUs;
             if (endUs - startUs < MIN_DURATION_US) {
                 throw new IllegalArgumentException("Selected video segment is too short.");
             }
@@ -65,6 +71,9 @@ public final class VideoMp4Exporter {
             if (outputFile.exists() && !outputFile.delete()) {
                 throw new IllegalStateException("Could not replace the previous temporary MP4.");
             }
+            if (videoOnlyFile.exists() && !videoOnlyFile.delete()) {
+                throw new IllegalStateException("Could not replace the previous temporary video track.");
+            }
 
             MediaFormat format = MediaFormat.createVideoFormat(MIME, width, height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
@@ -75,7 +84,7 @@ public final class VideoMp4Exporter {
             encoder = MediaCodec.createEncoderByType(MIME);
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             encoder.start();
-            muxer = new MediaMuxer(outputFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            muxer = new MediaMuxer(videoOnlyFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 
             MuxState state = new MuxState();
             try (VideoFrameSwapProcessor processor = new VideoFrameSwapProcessor(
@@ -125,10 +134,150 @@ public final class VideoMp4Exporter {
                 try { muxer.release(); } catch (Exception ignored) { }
             }
             try { retriever.release(); } catch (Exception ignored) { }
-            if (outputFile.exists() && outputFile.length() == 0) outputFile.delete();
+            if (videoOnlyFile.exists() && videoOnlyFile.length() == 0) videoOnlyFile.delete();
         }
+        muxOriginalAudio(context, inputUri, videoOnlyFile, outputFile, selectedStartUs, selectedEndUs);
+        if (videoOnlyFile.exists()) videoOnlyFile.delete();
         validatePlayableMp4(outputFile);
         return encodedFrames;
+    }
+
+
+    /**
+     * Re-mux the encoded swapped video with the original audio samples from
+     * the selected source interval. Audio timestamps are rebased to zero.
+     * If the source has no audio track, the output remains a valid silent MP4.
+     */
+    private static void muxOriginalAudio(Context context, Uri inputUri, File videoOnlyFile,
+                                         File outputFile, long startUs, long endUs) throws Exception {
+        MediaExtractor videoExtractor = new MediaExtractor();
+        MediaExtractor sourceExtractor = new MediaExtractor();
+        MediaMuxer finalMuxer = null;
+        boolean started = false;
+        try {
+            videoExtractor.setDataSource(videoOnlyFile.getAbsolutePath());
+            sourceExtractor.setDataSource(context, inputUri, null);
+            int videoTrack = findTrack(videoExtractor, "video/");
+            if (videoTrack < 0) throw new IllegalStateException("Encoded video track is missing.");
+            int audioTrack = findTrack(sourceExtractor, "audio/");
+            videoExtractor.selectTrack(videoTrack);
+            if (audioTrack >= 0) sourceExtractor.selectTrack(audioTrack);
+
+            finalMuxer = new MediaMuxer(outputFile.getAbsolutePath(),
+                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int outputVideoTrack = finalMuxer.addTrack(videoExtractor.getTrackFormat(videoTrack));
+            int outputAudioTrack = audioTrack >= 0
+                    ? finalMuxer.addTrack(sourceExtractor.getTrackFormat(audioTrack)) : -1;
+            finalMuxer.start();
+            started = true;
+
+            SampleCursor video = new SampleCursor(videoExtractor, outputVideoTrack, 0L, Long.MAX_VALUE);
+            SampleCursor audio = audioTrack >= 0
+                    ? new SampleCursor(sourceExtractor, outputAudioTrack, startUs, endUs) : null;
+            while (video.hasSample() || (audio != null && audio.hasSample())) {
+                SampleCursor next;
+                if (!video.hasSample()) next = audio;
+                else if (audio == null || !audio.hasSample()) next = video;
+                else next = video.timeUs() <= audio.timeUs() ? video : audio;
+                next.write(finalMuxer);
+                next.advance();
+            }
+        } finally {
+            if (finalMuxer != null) {
+                if (started) {
+                    try { finalMuxer.stop(); } catch (Exception ignored) { }
+                }
+                try { finalMuxer.release(); } catch (Exception ignored) { }
+            }
+            try { videoExtractor.release(); } catch (Exception ignored) { }
+            try { sourceExtractor.release(); } catch (Exception ignored) { }
+        }
+    }
+
+    private static int findTrack(MediaExtractor extractor, String mimePrefix) {
+        for (int i = 0; i < extractor.getTrackCount(); i++) {
+            String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+            if (mime != null && mime.startsWith(mimePrefix)) return i;
+        }
+        return -1;
+    }
+
+    private static final class SampleCursor {
+        private final MediaExtractor extractor;
+        private final int outputTrack;
+        private final long trimStartUs;
+        private final long trimEndUs;
+        private final ByteBuffer buffer;
+        private long sampleTimeUs;
+        private boolean hasSample;
+
+        SampleCursor(MediaExtractor extractor, int outputTrack, long trimStartUs, long trimEndUs) {
+            this.extractor = extractor;
+            this.outputTrack = outputTrack;
+            this.trimStartUs = trimStartUs;
+            this.trimEndUs = trimEndUs;
+            MediaFormat format = extractor.getTrackFormat(
+                    findSelectedTrackFormatIndex(extractor));
+            int capacity = format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)
+                    ? format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 1024 * 1024;
+            buffer = ByteBuffer.allocateDirect(Math.max(256 * 1024, Math.min(capacity, 16 * 1024 * 1024)));
+            if (trimStartUs > 0) {
+                extractor.seekTo(trimStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            }
+            skipBeforeStart();
+            refresh();
+        }
+
+        private static int findSelectedTrackFormatIndex(MediaExtractor extractor) {
+            // The extractor is configured with exactly one selected track by the caller.
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                try {
+                    if (extractor.getSampleTrackIndex() == i) return i;
+                } catch (RuntimeException ignored) { }
+            }
+            // Track formats are indexed independently of the current sample;
+            // callers select the track matching the MIME at construction time.
+            return 0;
+        }
+
+        private void skipBeforeStart() {
+            while (extractor.getSampleTrackIndex() >= 0
+                    && extractor.getSampleTime() >= 0
+                    && extractor.getSampleTime() < trimStartUs) {
+                if (!extractor.advance()) break;
+            }
+        }
+
+        private void refresh() {
+            sampleTimeUs = extractor.getSampleTime();
+            hasSample = sampleTimeUs >= 0 && sampleTimeUs < trimEndUs;
+        }
+
+        boolean hasSample() { return hasSample; }
+        long timeUs() { return sampleTimeUs - trimStartUs; }
+
+        void write(MediaMuxer muxer) {
+            buffer.clear();
+            int size = extractor.readSampleData(buffer, 0);
+            if (size < 0) {
+                hasSample = false;
+                return;
+            }
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            info.set(0, size, Math.max(0L, sampleTimeUs - trimStartUs),
+                    extractor.getSampleFlags());
+            buffer.position(0);
+            buffer.limit(size);
+            muxer.writeSampleData(outputTrack, buffer, info);
+        }
+
+        void advance() {
+            if (!extractor.advance()) {
+                hasSample = false;
+                return;
+            }
+            refresh();
+        }
     }
 
     /** Verify that Android's own demuxer can reopen the finalized MP4. */
