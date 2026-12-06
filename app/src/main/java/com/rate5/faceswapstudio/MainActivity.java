@@ -281,7 +281,8 @@ public final class MainActivity extends Activity {
             return;
         }
         if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
-                || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL) {
+                || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL
+                || requestCode == REQUEST_MEDIAPIPE_MODEL) {
             installModel(uri, requestCode);
             return;
         }
