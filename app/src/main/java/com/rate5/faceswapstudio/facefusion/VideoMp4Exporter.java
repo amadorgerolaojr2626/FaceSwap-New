@@ -171,9 +171,11 @@ public final class VideoMp4Exporter {
             finalMuxer.start();
             started = true;
 
-            SampleCursor video = new SampleCursor(videoExtractor, outputVideoTrack, 0L, Long.MAX_VALUE);
+            SampleCursor video = new SampleCursor(videoExtractor, outputVideoTrack,
+                    videoExtractor.getTrackFormat(videoTrack), 0L, Long.MAX_VALUE);
             SampleCursor audio = audioTrack >= 0
-                    ? new SampleCursor(sourceExtractor, outputAudioTrack, startUs, endUs) : null;
+                    ? new SampleCursor(sourceExtractor, outputAudioTrack,
+                            sourceExtractor.getTrackFormat(audioTrack), startUs, endUs) : null;
             while (video.hasSample() || (audio != null && audio.hasSample())) {
                 SampleCursor next;
                 if (!video.hasSample()) next = audio;
@@ -211,13 +213,12 @@ public final class VideoMp4Exporter {
         private long sampleTimeUs;
         private boolean hasSample;
 
-        SampleCursor(MediaExtractor extractor, int outputTrack, long trimStartUs, long trimEndUs) {
+        SampleCursor(MediaExtractor extractor, int outputTrack, MediaFormat format,
+                     long trimStartUs, long trimEndUs) {
             this.extractor = extractor;
             this.outputTrack = outputTrack;
             this.trimStartUs = trimStartUs;
             this.trimEndUs = trimEndUs;
-            MediaFormat format = extractor.getTrackFormat(
-                    findSelectedTrackFormatIndex(extractor));
             int capacity = format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)
                     ? format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 1024 * 1024;
             buffer = ByteBuffer.allocateDirect(Math.max(256 * 1024, Math.min(capacity, 16 * 1024 * 1024)));
@@ -226,18 +227,6 @@ public final class VideoMp4Exporter {
             }
             skipBeforeStart();
             refresh();
-        }
-
-        private static int findSelectedTrackFormatIndex(MediaExtractor extractor) {
-            // The extractor is configured with exactly one selected track by the caller.
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                try {
-                    if (extractor.getSampleTrackIndex() == i) return i;
-                } catch (RuntimeException ignored) { }
-            }
-            // Track formats are indexed independently of the current sample;
-            // callers select the track matching the MIME at construction time.
-            return 0;
         }
 
         private void skipBeforeStart() {
