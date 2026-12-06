@@ -729,68 +729,33 @@ public final class MainActivity extends Activity {
             setStatus("Analyze the video and select both faces before exporting.");
             return;
         }
-        java.io.File detectorFile = ModelAssetStore.getInstalledFile(
-                getApplicationContext(), ModelAssetStore.Asset.SCRFD);
-        java.io.File arcFaceFile = ModelAssetStore.getInstalledFile(
-                getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
-        java.io.File swapperFile = ModelAssetStore.getInstalledFile(
-                getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
-        java.io.File landmarkFile = ModelAssetStore.getInstalledFile(
-                getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
-        java.io.File meshFile = ModelAssetStore.getInstalledFile(
-                getApplicationContext(), ModelAssetStore.Asset.FACE_MESH);
-        if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile()) {
-            setStatus("Install all three FaceFusion models before exporting.");
+        java.io.File detectorFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.SCRFD);
+        java.io.File arcFaceFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
+        java.io.File swapperFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        java.io.File landmarkFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
+        java.io.File meshFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.FACE_MESH);
+        if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile() || !meshFile.isFile()) {
+            setStatus("Install SCRFD, ArcFace, INSwapper, and MediaPipe Face Mesh models before exporting.");
             return;
         }
-        if (!meshFile.isFile()) {
-            setStatus("Install the same MediaPipe Face Mesh 478 model used by Image Swap before exporting video.");
-            return;
-        }
-        final Bitmap source = sourceBitmap;
-        final Bitmap firstFrame = targetBitmap;
-        final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
-        final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
-        final Uri videoUri = targetVideoUri;
         exportVideoButton.setEnabled(false);
         processVideoFrameButton.setEnabled(false);
         final long startMs = selectedExportStartMs;
-        final long endMs = selectedExportEndMs > startMs ? selectedExportEndMs
-                : Math.min(videoDurationMs, startMs + 2000L);
-        final long durationMs = endMs - startMs;
+        final long endMs = selectedExportEndMs > startMs ? selectedExportEndMs : Math.min(videoDurationMs, startMs + 2000L);
         final int fps = exportFpsSpinner != null && exportFpsSpinner.getSelectedItemPosition() == 1 ? 24 : 5;
-        setStatus("Swapping video frames and encoding a " + formatDuration(durationMs)
-                + " H.264 MP4 locally at " + fps + " FPS…");
-        modelExecutor.execute(() -> {
-            java.io.File output = new java.io.File(getCacheDir(), "faceswap-export.mp4");
-            try {
-                int count = com.rate5.faceswapstudio.facefusion.VideoMp4Exporter
-                        .exportSelectedSegment(getApplicationContext(), videoUri, output,
-                                detectorFile, arcFaceFile, swapperFile,
-                                landmarkFile, meshFile,
-                                source, sourceFace, firstFrame, targetFace, 0.5f, 12,
-                                startMs, endMs, fps);
-                if (!output.isFile() || output.length() <= 0 || count <= 0) {
-                    throw new IllegalStateException("The encoder did not create a playable MP4.");
-                }
-                runOnUiThread(() -> {
-                    pendingVideoExport = output;
-                    setStatus("MP4 encoding completed (" + count + " frames). Saving to Downloads/FaceSwap Studio…");
-                    appendLog("H.264 MP4 encoded locally: " + count + " frames at " + fps
-                            + " FPS for " + formatDuration(durationMs)
-                            + ". Audio is not yet preserved in this video-export stage.");
-                    modelExecutor.execute(() -> autoSaveVideoToDownloads(output));
-                    updateControls();
-                });
-            } catch (Exception error) {
-                appendLog("MP4 export FAILED: " + describeError(error));
-                runOnUiThread(() -> {
-                    setStatus("MP4 export failed: " + error.getClass().getSimpleName()
-                            + ": " + error.getMessage());
-                    updateControls();
-                });
-            }
-        });
+        try {
+            VideoExportForegroundService.startExport(this, targetVideoUri,
+                    detectorFile, arcFaceFile, swapperFile, landmarkFile, meshFile,
+                    sourceBitmap, sourceFaces.get(selectedSourceFace), targetBitmap,
+                    targetFaces.get(selectedTargetFace), startMs, endMs, fps);
+            setStatus("Video export is running in the background. You can minimize FaceSwap Studio; check the notification for progress or cancel.");
+            appendLog("Started foreground-service video export at " + fps + " FPS.");
+        } catch (Exception error) {
+            exportVideoButton.setEnabled(true);
+            processVideoFrameButton.setEnabled(true);
+            setStatus("Could not start background export: " + error.getMessage());
+            appendLog("Foreground service start failed: " + describeError(error));
+        }
     }
 
     private void updateVideoRangeLabels() {
