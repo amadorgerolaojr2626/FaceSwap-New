@@ -219,7 +219,9 @@ public final class FaceFusionPasteBack {
     /** Builds a crop-space face contour from 68 landmarks. */
     private static double[][] buildLandmarkMask(float[] points, double a, double b,
             double tx, double c, double d, double ty) {
-        if (points == null || points.length != 136) return null;
+        if (points == null) return null;
+        if (points.length == 478 * 2) return buildMeshLandmarkMask(points, a, b, tx, c, d, ty);
+        if (points.length != 136) return null;
         for (float value : points) if (!Float.isFinite(value)) return null;
         double[][] jaw = new double[17][2];
         for (int i = 0; i <= 16; i++)
@@ -262,7 +264,7 @@ public final class FaceFusionPasteBack {
      */
     private static float[] sharpenFacialDetails(float[] chw, int size, float[] points,
             double a, double b, double tx, double c, double d, double ty) {
-        if (chw == null || points == null || points.length != 136 || size < 3) return chw;
+        if (chw == null || points == null || size < 3) return chw;\n        if (points.length == 478 * 2) return sharpenMeshDetails(chw, size, points, a, b, tx, c, d, ty);\n        if (points.length != 136) return chw;
         double[] left = average(points, 36, 42);
         double[] right = average(points, 42, 48);
         double[] leftCrop = mapPoint(left[0], left[1], a, b, tx, c, d, ty);
@@ -316,6 +318,51 @@ public final class FaceFusionPasteBack {
                         double enhanced = original + strengths[region] * gate * (original - blurred);
                         result[offset + index] = (float) Math.max(0.0, Math.min(1.0, enhanced));
                     }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static float[] sharpenMeshDetails(float[] chw, int size, float[] points,
+            double a, double b, double tx, double c, double d, double ty) {
+        double[] eyeA = averageIndices(points, new int[]{33,133,159,145});
+        double[] eyeB = averageIndices(points, new int[]{362,263,386,374});
+        double[] left = mapPoint(eyeA[0], eyeA[1], a, b, tx, c, d, ty);
+        double[] right = mapPoint(eyeB[0], eyeB[1], a, b, tx, c, d, ty);
+        double[] nosePoint = mapPoint(points[2], points[3], a, b, tx, c, d, ty);
+        double eyeDistance = distance(left, right);
+        if (!Double.isFinite(eyeDistance) || eyeDistance < 8.0) return chw;
+        double rx = Math.max(3.0, Math.min(10.0, eyeDistance * 0.24));
+        double ry = Math.max(2.0, Math.min(6.0, eyeDistance * 0.14));
+        double nrx = Math.max(2.5, Math.min(6.0, eyeDistance * 0.15));
+        double nry = Math.max(4.0, Math.min(10.0, eyeDistance * 0.25));
+        double[][] centers = {left, right, nosePoint};
+        double[] radiiX = {rx, rx, nrx}, radiiY = {ry, ry, nry};
+        double[] strengths = {0.48, 0.48, 0.30};
+        int plane = size * size;
+        float[] result = chw.clone();
+        for (int region = 0; region < centers.length; region++) {
+            double[] center = centers[region];
+            int x1 = clamp((int)Math.floor(center[0]-radiiX[region]-1),1,size-1);
+            int y1 = clamp((int)Math.floor(center[1]-radiiY[region]-1),1,size-1);
+            int x2 = clamp((int)Math.ceil(center[0]+radiiX[region]+1),1,size-1);
+            int y2 = clamp((int)Math.ceil(center[1]+radiiY[region]+1),1,size-1);
+            for (int y=y1;y<y2;y++) for (int x=x1;x<x2;x++) {
+                double nx=(x-center[0])/radiiX[region], ny=(y-center[1])/radiiY[region];
+                double radial=Math.sqrt(nx*nx+ny*ny);
+                if(radial>=1.0) continue;
+                double gate=1.0-smoothstep(0.72,1.0,radial);
+                int index=y*size+x;
+                for(int channel=0;channel<3;channel++){
+                    int offset=channel*plane; double sum=0.0;
+                    for(int ky=-1;ky<=1;ky++) for(int kx=-1;kx<=1;kx++){
+                        double weight=(kx==0?2.0:1.0)*(ky==0?2.0:1.0);
+                        sum+=chw[offset+(y+ky)*size+x+kx]*weight;
+                    }
+                    double original=chw[offset+index];
+                    result[offset+index]=(float)Math.max(0.0,Math.min(1.0,
+                            original+strengths[region]*gate*(original-sum/16.0)));
                 }
             }
         }
