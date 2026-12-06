@@ -199,9 +199,22 @@ public final class MainActivity extends Activity {
                             (int) Math.round(selectedExportEndMs * 1000.0 / videoDurationMs));
                 }
                 updateVideoRangeLabels();
+                if (fromUser) {
+                    selectedTargetFace = -1;
+                    targetFaces.clear();
+                    if (chooseTargetFaceButton != null) chooseTargetFaceButton.setEnabled(false);
+                    if (processVideoFrameButton != null) processVideoFrameButton.setEnabled(false);
+                    if (exportVideoButton != null) exportVideoButton.setEnabled(false);
+                    setStatus("Start point changed. Analyze this section again before swapping or exporting.");
+                }
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                if (videoPreview != null) {
+                    videoPreview.pause();
+                    videoPreview.seekTo((int) selectedExportStartMs);
+                }
+            }
         });
         root.addView(exportStartSeekBar, matchWrap());
         exportEndLabel = label("End: 2s");
