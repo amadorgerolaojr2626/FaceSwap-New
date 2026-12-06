@@ -44,6 +44,11 @@ public final class VideoFrameAnalyzer {
 
     public static Result analyze(Context context, Uri videoUri,
                                  ScrfdFaceDetector detector) throws Exception {
+        return analyze(context, videoUri, detector, 0L);
+    }
+
+    public static Result analyze(Context context, Uri videoUri,
+                                 ScrfdFaceDetector detector, long startMs) throws Exception {
         if (context == null || videoUri == null || detector == null) {
             throw new IllegalArgumentException("A video, context, and SCRFD detector are required.");
         }
@@ -61,9 +66,10 @@ public final class VideoFrameAnalyzer {
             String duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
             if (duration != null) durationMs = Long.parseLong(duration);
             if (durationMs <= 0) throw new IllegalArgumentException("Could not read MP4 duration.");
-            long sampleEndUs = Math.min(TEST_DURATION_US, durationMs * 1000L);
+            long sampleStartUs = Math.max(0L, Math.min(startMs * 1000L, durationMs * 1000L - 1L));
+            long sampleEndUs = Math.min(sampleStartUs + TEST_DURATION_US, durationMs * 1000L);
 
-            for (long timeUs = 0; timeUs < sampleEndUs; timeUs += FRAME_INTERVAL_US) {
+            for (long timeUs = sampleStartUs; timeUs < sampleEndUs; timeUs += FRAME_INTERVAL_US) {
                 Bitmap decoded = retriever.getFrameAtTime(
                         timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
                 if (decoded == null) continue;

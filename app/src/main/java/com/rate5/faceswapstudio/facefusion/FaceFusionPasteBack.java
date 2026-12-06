@@ -46,6 +46,15 @@ public final class FaceFusionPasteBack {
             Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
             int cropSize, int featherPixels, float[] targetLandmarks,
             float[] targetLandmarks68) {
+        return compose(target, generatedNchwRgb, sourceToCrop, cropSize,
+                featherPixels, targetLandmarks, targetLandmarks68, null);
+    }
+
+    /** Color-matches the generated crop to the target's aligned scene-lit skin. */
+    public static Bitmap compose(
+            Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
+            int cropSize, int featherPixels, float[] targetLandmarks,
+            float[] targetLandmarks68, int[] targetAlignedArgb) {
         if (target == null || target.isRecycled()) {
             throw new IllegalArgumentException("A valid target bitmap is required.");
         }
@@ -66,12 +75,19 @@ public final class FaceFusionPasteBack {
             throw new IllegalArgumentException("Affine transform is not invertible.");
         }
 
+        if (targetAlignedArgb != null && targetAlignedArgb.length != cropSize * cropSize) {
+            throw new IllegalArgumentException("Aligned target reference must match the generated crop size.");
+        }
         double[][] landmarkMask = buildLandmarkMask(targetLandmarks68, a, b, tx, c, d, ty);
-        // Apply restrained local unsharp masking only around detected eyes.
-        float[] eyeEnhancedRgb = landmarkMask != null
-                ? sharpenFacialDetails(generatedNchwRgb, cropSize, targetLandmarks68,
-                        a, b, tx, c, d, ty)
+        // Match only low-frequency skin color from cheek/forehead patches; keep identity detail intact.
+        float[] colorMatchedRgb = targetAlignedArgb != null
+                ? matchSkinColor(generatedNchwRgb, targetAlignedArgb, cropSize)
                 : generatedNchwRgb;
+        // Keep sharpening restrained so color/texture differences are not amplified.
+        float[] eyeEnhancedRgb = landmarkMask != null
+                ? sharpenFacialDetails(colorMatchedRgb, cropSize, targetLandmarks68,
+                        a, b, tx, c, d, ty)
+                : colorMatchedRgb;
 
         int width = target.getWidth();
         int height = target.getHeight();
@@ -119,7 +135,12 @@ public final class FaceFusionPasteBack {
             }
         }
 
-        if (targetLandmarks != null) {
+        if (targetLandmarks68 != null && targetLandmarks68.length == 478 * 2) {
+            // Preserve the target's live mouth region using the actual MediaPipe
+            // lip contour. The SCRFD five-point ellipse was too small to retain
+            // a protruding tongue or food crossing the lips during licking/eating.
+            preserveTargetMouthMesh(base, original, width, height, targetLandmarks68);
+        } else if (targetLandmarks != null) {
             preserveTargetMouth(base, original, width, height, targetLandmarks);
         }
 
@@ -128,6 +149,61 @@ public final class FaceFusionPasteBack {
         return result;
     }
 
+
+    /**
+     * Preserves the target's mouth, visible tongue, and nearby food using
+     * MediaPipe lip landmarks. The protected soft region extends below the
+     * lips so a tongue protruding while licking is not painted over by the
+     * generated identity. Coordinates are in the original target frame.
+     */
+    private static void preserveTargetMouthMesh(int[] composed, int[] original,
+            int width, int height, float[] mesh) {
+        if (mesh == null || mesh.length != 478 * 2) return;
+
+        // Use the inner-lip contour rather than the outer lip corners. This
+        // protects dark mouth interior / visible tongue detail while allowing
+        // the generated source identity to replace the target's outer lips.
+        int[] ids = {78, 308, 13, 14};
+        for (int id : ids) {
+            if (!Float.isFinite(mesh[id * 2]) || !Float.isFinite(mesh[id * 2 + 1])) return;
+        }
+
+        double leftX = mesh[78 * 2], leftY = mesh[78 * 2 + 1];
+        double rightX = mesh[308 * 2], rightY = mesh[308 * 2 + 1];
+        double upperX = mesh[13 * 2], upperY = mesh[13 * 2 + 1];
+        double lowerX = mesh[14 * 2], lowerY = mesh[14 * 2 + 1];
+        double mouthWidth = Math.hypot(rightX - leftX, rightY - leftY);
+        double mouthGap = Math.hypot(lowerX - upperX, lowerY - upperY);
+        if (!Double.isFinite(mouthWidth) || !Double.isFinite(mouthGap)
+                || mouthWidth < 3.0) return;
+
+        // A closed mouth has no interior to restore. Avoid creating a target-
+        // colored oval over the source person's lips in normal speech frames.
+        if (mouthGap < mouthWidth * 0.035) return;
+
+        double centerX = (leftX + rightX) * 0.5;
+        double centerY = (upperY + lowerY) * 0.5;
+        double radiusX = mouthWidth * 0.43;
+        double radiusY = Math.max(mouthGap * 0.78, mouthWidth * 0.075);
+        int x1 = clamp((int) Math.floor(centerX - radiusX - 2), 0, width);
+        int y1 = clamp((int) Math.floor(centerY - radiusY - 2), 0, height);
+        int x2 = clamp((int) Math.ceil(centerX + radiusX + 2), 0, width);
+        int y2 = clamp((int) Math.ceil(centerY + radiusY + 2), 0, height);
+        double feather = Math.max(1.5, Math.min(radiusX, radiusY) * 0.24);
+
+        for (int y = y1; y < y2; y++) {
+            for (int x = x1; x < x2; x++) {
+                double nx = (x - centerX) / radiusX;
+                double ny = (y - centerY) / radiusY;
+                double radial = Math.sqrt(nx * nx + ny * ny);
+                if (radial >= 1.0) continue;
+                double edge = (1.0 - radial) * Math.min(radiusX, radiusY);
+                double alpha = smoothstep(0.0, feather, edge);
+                int index = y * width + x;
+                composed[index] = blend(composed[index], original[index], alpha);
+            }
+        }
+    }
 
     /**
      * Keeps the target's mouth expression and any object crossing the lips.
@@ -219,7 +295,9 @@ public final class FaceFusionPasteBack {
     /** Builds a crop-space face contour from 68 landmarks. */
     private static double[][] buildLandmarkMask(float[] points, double a, double b,
             double tx, double c, double d, double ty) {
-        if (points == null || points.length != 136) return null;
+        if (points == null) return null;
+        if (points.length == 478 * 2) return buildMeshLandmarkMask(points, a, b, tx, c, d, ty);
+        if (points.length != 136) return null;
         for (float value : points) if (!Float.isFinite(value)) return null;
         double[][] jaw = new double[17][2];
         for (int i = 0; i <= 16; i++)
@@ -262,7 +340,9 @@ public final class FaceFusionPasteBack {
      */
     private static float[] sharpenFacialDetails(float[] chw, int size, float[] points,
             double a, double b, double tx, double c, double d, double ty) {
-        if (chw == null || points == null || points.length != 136 || size < 3) return chw;
+        if (chw == null || points == null || size < 3) return chw;
+        if (points.length == 478 * 2) return sharpenMeshDetails(chw, size, points, a, b, tx, c, d, ty);
+        if (points.length != 136) return chw;
         double[] left = average(points, 36, 42);
         double[] right = average(points, 42, 48);
         double[] leftCrop = mapPoint(left[0], left[1], a, b, tx, c, d, ty);
@@ -282,7 +362,7 @@ public final class FaceFusionPasteBack {
         double[][] centers = {leftCrop, rightCrop, noseCrop};
         double[] radiiX = {eyeRadiusX, eyeRadiusX, noseRadiusX};
         double[] radiiY = {eyeRadiusY, eyeRadiusY, noseRadiusY};
-        double[] strengths = {0.48, 0.48, 0.30};
+        double[] strengths = {0.18, 0.18, 0.12};
         int plane = size * size;
         float[] result = chw.clone();
 
@@ -322,6 +402,140 @@ public final class FaceFusionPasteBack {
         return result;
     }
 
+    /** Builds a crop-space contour from MediaPipe's 478-point face oval. */
+    private static double[][] buildMeshLandmarkMask(float[] points, double a, double b,
+            double tx, double c, double d, double ty) {
+        if (points == null || points.length != 478 * 2) return null;
+        for (float value : points) if (!Float.isFinite(value)) return null;
+        int[] oval = {10,338,297,332,284,251,389,356,454,323,361,288,
+                397,365,379,378,400,377,152,148,176,149,150,136,172,
+                58,132,93,234,127,162,21,54,103,67,109};
+        double[][] polygon = new double[oval.length][2];
+        for (int i = 0; i < oval.length; i++) {
+            int k = oval[i] * 2;
+            polygon[i] = mapPoint(points[k], points[k + 1], a, b, tx, c, d, ty);
+        }
+        double[] eyeA = averageIndices(points, new int[]{33,133,159,145});
+        double[] eyeB = averageIndices(points, new int[]{362,263,386,374});
+        double[] left = mapPoint(eyeA[0], eyeA[1], a, b, tx, c, d, ty);
+        double[] right = mapPoint(eyeB[0], eyeB[1], a, b, tx, c, d, ty);
+        if (distance(left, right) < 4.0
+                || !insidePolygon(left[0], left[1], polygon)
+                || !insidePolygon(right[0], right[1], polygon)) return null;
+        return polygon;
+    }
+
+    private static double[] averageIndices(float[] points, int[] indices) {
+        if (points == null || points.length != 478 * 2 || indices == null || indices.length == 0)
+            return new double[]{Double.NaN, Double.NaN};
+        double x = 0.0, y = 0.0;
+        for (int index : indices) {
+            if (index < 0 || index >= 478) return new double[]{Double.NaN, Double.NaN};
+            x += points[index * 2];
+            y += points[index * 2 + 1];
+        }
+        return new double[]{x / indices.length, y / indices.length};
+    }
+
+    private static float[] sharpenMeshDetails(float[] chw, int size, float[] points,
+            double a, double b, double tx, double c, double d, double ty) {
+        double[] eyeA = averageIndices(points, new int[]{33,133,159,145});
+        double[] eyeB = averageIndices(points, new int[]{362,263,386,374});
+        double[] left = mapPoint(eyeA[0], eyeA[1], a, b, tx, c, d, ty);
+        double[] right = mapPoint(eyeB[0], eyeB[1], a, b, tx, c, d, ty);
+        double[] nosePoint = mapPoint(points[2], points[3], a, b, tx, c, d, ty);
+        double eyeDistance = distance(left, right);
+        if (!Double.isFinite(eyeDistance) || eyeDistance < 8.0) return chw;
+        double rx = Math.max(3.0, Math.min(10.0, eyeDistance * 0.24));
+        double ry = Math.max(2.0, Math.min(6.0, eyeDistance * 0.14));
+        double nrx = Math.max(2.5, Math.min(6.0, eyeDistance * 0.15));
+        double nry = Math.max(4.0, Math.min(10.0, eyeDistance * 0.25));
+        double[][] centers = {left, right, nosePoint};
+        double[] radiiX = {rx, rx, nrx}, radiiY = {ry, ry, nry};
+        double[] strengths = {0.48, 0.48, 0.30};
+        int plane = size * size;
+        float[] result = chw.clone();
+        for (int region = 0; region < centers.length; region++) {
+            double[] center = centers[region];
+            int x1 = clamp((int)Math.floor(center[0]-radiiX[region]-1),1,size-1);
+            int y1 = clamp((int)Math.floor(center[1]-radiiY[region]-1),1,size-1);
+            int x2 = clamp((int)Math.ceil(center[0]+radiiX[region]+1),1,size-1);
+            int y2 = clamp((int)Math.ceil(center[1]+radiiY[region]+1),1,size-1);
+            for (int y=y1;y<y2;y++) for (int x=x1;x<x2;x++) {
+                double nx=(x-center[0])/radiiX[region], ny=(y-center[1])/radiiY[region];
+                double radial=Math.sqrt(nx*nx+ny*ny);
+                if(radial>=1.0) continue;
+                double gate=1.0-smoothstep(0.72,1.0,radial);
+                int index=y*size+x;
+                for(int channel=0;channel<3;channel++){
+                    int offset=channel*plane; double sum=0.0;
+                    for(int ky=-1;ky<=1;ky++) for(int kx=-1;kx<=1;kx++){
+                        double weight=(kx==0?2.0:1.0)*(ky==0?2.0:1.0);
+                        sum+=chw[offset+(y+ky)*size+x+kx]*weight;
+                    }
+                    double original=chw[offset+index];
+                    result[offset+index]=(float)Math.max(0.0,Math.min(1.0,
+                            original+strengths[region]*gate*(original-sum/16.0)));
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Conservative per-channel transfer from three skin-only regions in the
+     * aligned target crop. The gain/offset are damped to avoid washing out
+     * the generated identity or importing target facial features.
+     */
+    private static float[] matchSkinColor(float[] generated, int[] reference, int size) {
+        if (generated == null || reference == null || generated.length != 3 * size * size
+                || reference.length != size * size || size < 32) return generated;
+        int plane = size * size;
+        double[] sumG = new double[3], sumR = new double[3];
+        double[] sumG2 = new double[3], sumR2 = new double[3];
+        int count = 0;
+        // Left cheek, right cheek, and forehead; avoid eyes, nose, and mouth.
+        double[][] patches = {{0.31,0.62,0.105,0.13},{0.69,0.62,0.105,0.13},
+                {0.50,0.30,0.13,0.075}};
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
+            double nx = (x + 0.5) / size, ny = (y + 0.5) / size;
+            boolean use = false;
+            for (double[] p : patches) {
+                double dx = (nx - p[0]) / p[2], dy = (ny - p[1]) / p[3];
+                if (dx * dx + dy * dy <= 1.0) { use = true; break; }
+            }
+            if (!use) continue;
+            int argb = reference[y * size + x];
+            double[] rv = {((argb >>> 16) & 255) / 255.0,
+                    ((argb >>> 8) & 255) / 255.0, (argb & 255) / 255.0};
+            int index = y * size + x;
+            for (int ch = 0; ch < 3; ch++) {
+                double gv = Math.max(0.0, Math.min(1.0, generated[ch * plane + index]));
+                sumG[ch] += gv; sumG2[ch] += gv * gv;
+                sumR[ch] += rv[ch]; sumR2[ch] += rv[ch] * rv[ch];
+            }
+            count++;
+        }
+        if (count < 20) return generated;
+        double[] meanG = new double[3], meanR = new double[3];
+        double[] stdG = new double[3], stdR = new double[3], gain = new double[3];
+        for (int ch = 0; ch < 3; ch++) {
+            meanG[ch] = sumG[ch] / count; meanR[ch] = sumR[ch] / count;
+            stdG[ch] = Math.sqrt(Math.max(1.0e-5, sumG2[ch] / count - meanG[ch] * meanG[ch]));
+            stdR[ch] = Math.sqrt(Math.max(1.0e-5, sumR2[ch] / count - meanR[ch] * meanR[ch]));
+            double raw = stdR[ch] / stdG[ch];
+            gain[ch] = Math.max(0.82, Math.min(1.22, 1.0 + (raw - 1.0) * 0.55));
+        }
+        float[] out = generated.clone();
+        for (int i = 0; i < plane; i++) for (int ch = 0; ch < 3; ch++) {
+            double v = generated[ch * plane + i];
+            double adjusted = meanG[ch] + (v - meanG[ch]) * gain[ch]
+                    + (meanR[ch] - meanG[ch]) * 0.68;
+            out[ch * plane + i] = (float)Math.max(0.0, Math.min(1.0, adjusted));
+        }
+        return out;
+    }
+
     private static double[] average(float[] points, int start, int end) {
         double x = 0, y = 0;
         for (int i = start; i < end; i++) { x += points[i * 2]; y += points[i * 2 + 1]; }
@@ -350,7 +564,7 @@ public final class FaceFusionPasteBack {
                     : Math.max(0.0, Math.min(1.0, ((x - p[0]) * dx + (y - p[1]) * dy) / length2));
             minDistance = Math.min(minDistance, Math.hypot(x - (p[0] + t * dx), y - (p[1] + t * dy)));
         }
-        double feather = Math.max(1.0, Math.min(5.0, featherPixels * 0.55));
+        double feather = Math.max(2.0, Math.min(9.0, featherPixels * 0.72));
         return smoothstep(0.0, feather, minDistance);
     }
 
