@@ -32,6 +32,7 @@ import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.ArrayAdapter;
 import android.widget.VideoView;
+import android.widget.ProgressBar;
 import android.widget.MediaController;
 import android.media.MediaMetadataRetriever;
 import android.view.MotionEvent;
@@ -92,6 +93,10 @@ public final class MainActivity extends Activity {
     private Button analyzeVideoButton;
     private Button processVideoFrameButton;
     private Button exportVideoButton;
+    private ProgressBar videoExportProgress;
+    private TextView videoExportProgressLabel;
+    private Button cancelVideoExportButton;
+    private android.content.BroadcastReceiver exportProgressReceiver;
     private SeekBar exportDurationSeekBar;
     private TextView exportDurationLabel;
     private SeekBar exportStartSeekBar;
@@ -284,6 +289,18 @@ public final class MainActivity extends Activity {
         exportVideoButton.setOnClickListener(view -> exportSelectedVideo());
         videoPanel.addView(exportVideoButton, matchWrap());
 
+        videoExportProgressLabel = label("Export progress: waiting");
+        videoPanel.addView(videoExportProgressLabel, matchWrap());
+        videoExportProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        videoExportProgress.setMax(100);
+        videoExportProgress.setProgress(0);
+        videoPanel.addView(videoExportProgress, matchWrap());
+        cancelVideoExportButton = new Button(this);
+        cancelVideoExportButton.setText("Cancel Processing");
+        cancelVideoExportButton.setEnabled(false);
+        cancelVideoExportButton.setOnClickListener(view -> VideoExportForegroundService.cancelExport(this));
+        videoPanel.addView(cancelVideoExportButton, matchWrap());
+
         videoPanel.setVisibility(View.GONE);
         addCollapsibleSection(root, "Video swap workspace", "Choose a video, preview it, set the section, analyze, swap a frame, and export.", videoPanel);
         LinearLayout modelPanel = verticalPanel();
@@ -359,7 +376,31 @@ public final class MainActivity extends Activity {
         root.addView(privacy, privacyParams);
 
         setContentView(scroll);
+        exportProgressReceiver = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context context, Intent intent) {
+                if (!VideoExportForegroundService.ACTION_PROGRESS.equals(intent.getAction())) return;
+                int percent = intent.getIntExtra(VideoExportForegroundService.EXTRA_PERCENT, 0);
+                String message = intent.getStringExtra(VideoExportForegroundService.EXTRA_MESSAGE);
+                boolean running = intent.getBooleanExtra(VideoExportForegroundService.EXTRA_RUNNING, false);
+                if (videoExportProgress != null) videoExportProgress.setProgress(Math.max(0, Math.min(100, percent)));
+                if (videoExportProgressLabel != null) videoExportProgressLabel.setText(
+                        (message == null ? "Video export" : message) + "  " + percent + "%");
+                if (cancelVideoExportButton != null) cancelVideoExportButton.setEnabled(running);
+                if (exportVideoButton != null) exportVideoButton.setEnabled(!running);
+            }
+        };
+        android.content.IntentFilter exportFilter = new android.content.IntentFilter(VideoExportForegroundService.ACTION_PROGRESS);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(exportProgressReceiver, exportFilter, RECEIVER_NOT_EXPORTED);
+        else registerReceiver(exportProgressReceiver, exportFilter);
         updateControls();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (exportProgressReceiver != null) {
+            try { unregisterReceiver(exportProgressReceiver); } catch (IllegalArgumentException ignored) { }
+        }
+        super.onDestroy();
     }
 
     private void chooseImage(int requestCode) {
@@ -754,7 +795,10 @@ public final class MainActivity extends Activity {
                     detectorFile, arcFaceFile, swapperFile, landmarkFile, meshFile,
                     sourceBitmap, sourceFaces.get(selectedSourceFace), targetBitmap,
                     targetFaces.get(selectedTargetFace), startMs, endMs, fps);
-            setStatus("Video export is running in the background. You can minimize FaceSwap Studio; check the notification for progress or cancel.");
+            setStatus("Video export is running in the background. Progress appears here and in the notification.");
+            if (videoExportProgressLabel != null) videoExportProgressLabel.setText("Preparing export… 0%");
+            if (videoExportProgress != null) videoExportProgress.setProgress(0);
+            if (cancelVideoExportButton != null) cancelVideoExportButton.setEnabled(true);
             appendLog("Started foreground-service video export at " + fps + " FPS.");
         } catch (Exception error) {
             exportVideoButton.setEnabled(true);
