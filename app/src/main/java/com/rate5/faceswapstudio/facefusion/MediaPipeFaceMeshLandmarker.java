@@ -87,7 +87,7 @@ public final class MediaPipeFaceMeshLandmarker implements AutoCloseable {
             if (faces == null || faces.isEmpty() || faces.get(0).size() < LANDMARK_COUNT) {
                 throw new IllegalStateException("MediaPipe did not return the expected 478-point face mesh.");
             }
-            List<com.google.mediapipe.framework.structures.NormalizedLandmark> face = faces.get(0);
+            List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> face = faces.get(0);
             float[] mesh = new float[LANDMARK_COUNT * 2];
             for (int i = 0; i < LANDMARK_COUNT; i++) {
                 float x = face.get(i).x();
