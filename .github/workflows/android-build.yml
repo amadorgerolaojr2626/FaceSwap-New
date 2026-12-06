@@ -2,7 +2,7 @@ name: Android debug build
 
 on:
   push:
-    branches: [ "android-facefusion-foundation" ]
+    branches: [ "android-facefusion-foundation", "feature/mediapipe-still-image" ]
   pull_request:
     branches: [ "android-facefusion-foundation" ]
   workflow_dispatch:
