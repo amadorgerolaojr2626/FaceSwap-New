@@ -431,6 +431,8 @@ public final class MainActivity extends Activity {
                 getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
         java.io.File swapperFile = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        java.io.File landmarkFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
         if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile()) {
             setStatus("Install all three FaceFusion models before processing a video frame.");
             return;
@@ -440,7 +442,9 @@ public final class MainActivity extends Activity {
         final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
         final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
         processVideoFrameButton.setEnabled(false);
-        setStatus("Running SCRFD + ArcFace + INSwapper on the selected video frame locally…");
+        setStatus(landmarkFile.isFile()
+                ? "Running SCRFD + ArcFace + INSwapper with 68-point video landmarks locally…"
+                : "Running SCRFD + ArcFace + INSwapper with five-point fallback locally…");
         modelExecutor.execute(() -> {
             Bitmap swapped = null;
             try (com.rate5.faceswapstudio.facefusion.VideoFrameSwapProcessor processor =
@@ -483,6 +487,8 @@ public final class MainActivity extends Activity {
                 getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
         java.io.File swapperFile = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        java.io.File landmarkFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
         if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile()) {
             setStatus("Install all three FaceFusion models before exporting.");
             return;
