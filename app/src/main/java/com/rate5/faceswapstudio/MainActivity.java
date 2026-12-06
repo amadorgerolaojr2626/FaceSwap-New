@@ -723,8 +723,8 @@ public final class MainActivity extends Activity {
                 float[] emap = com.rate5.faceswapstudio.facefusion.OnnxLastFloatInitializerReader.extractInSwapperEmap(swapperFile);
                 Bitmap composed;
                 if (useMesh) {
-                    com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result sm = mesh.detect(source);
-                    com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result tm = mesh.detect(target);
+                    com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result sm = mesh.detect(source, sourceFace);
+                    com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result tm = mesh.detect(target, targetFace);
                     float[] sourceMesh68 = com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.toFaceFusion68(sm.pointsXYZ);
                     float[] targetMesh68 = com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.toFaceFusion68(tm.pointsXYZ);
                     composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
