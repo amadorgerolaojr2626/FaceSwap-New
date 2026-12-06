@@ -26,6 +26,9 @@ import android.widget.RadioButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.SeekBar;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 
 import com.rate5.faceswapstudio.facefusion.ModelAssetStore;
 import com.rate5.faceswapstudio.facefusion.ScrfdFaceDetector;
@@ -82,6 +85,11 @@ public final class MainActivity extends Activity {
     private Button analyzeVideoButton;
     private Button processVideoFrameButton;
     private Button exportVideoButton;
+    private SeekBar exportDurationSeekBar;
+    private TextView exportDurationLabel;
+    private Spinner exportFpsSpinner;
+    private long videoDurationMs;
+    private long selectedExportDurationMs = 2000L;
     private Button detectButton;
     private Button chooseSourceFaceButton;
     private Button chooseTargetFaceButton;
@@ -153,8 +161,37 @@ public final class MainActivity extends Activity {
         root.addView(videoSettingsTitle);
         TextView videoSettings = label("Mirrors the approved Image Swap configuration: MediaPipe 478 landmarks, ArcFace + INSwapper, swap strength 0.50, 12 px feather, target-aware skin-color matching, and the same face-mask compositing and restrained detail sharpening. Video-only tracking stabilizes the selected face between frames.");
         root.addView(videoSettings, matchWrap());
+        TextView durationTitle = sectionTitle("Select swap duration");
+        root.addView(durationTitle);
+        exportDurationLabel = label("Selected duration: 2 seconds");
+        root.addView(exportDurationLabel, matchWrap());
+        exportDurationSeekBar = new SeekBar(this);
+        exportDurationSeekBar.setMax(1000);
+        exportDurationSeekBar.setProgress(0);
+        exportDurationSeekBar.setEnabled(false);
+        exportDurationSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (videoDurationMs <= 0) return;
+                long minMs = Math.min(2000L, videoDurationMs);
+                selectedExportDurationMs = minMs + Math.round((videoDurationMs - minMs) * (progress / 1000.0));
+                exportDurationLabel.setText("Selected duration: " + formatDuration(selectedExportDurationMs)
+                        + " (from the beginning of the video)");
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        });
+        root.addView(exportDurationSeekBar, matchWrap());
+        TextView fpsTitle = sectionTitle("Export frame rate");
+        root.addView(fpsTitle);
+        exportFpsSpinner = new Spinner(this);
+        ArrayAdapter<String> fpsAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, new String[]{"5 FPS — quick test", "24 FPS — final"});
+        fpsAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        exportFpsSpinner.setAdapter(fpsAdapter);
+        exportFpsSpinner.setSelection(0);
+        root.addView(exportFpsSpinner, matchWrap());
         analyzeVideoButton = new Button(this);
-        analyzeVideoButton.setText("Analyze first 2 seconds (720p, 5 fps)");
+        analyzeVideoButton.setText("Analyze video (720p, 5 fps sampling)");
         analyzeVideoButton.setEnabled(false);
         analyzeVideoButton.setOnClickListener(view -> analyzeSelectedVideo());
         root.addView(analyzeVideoButton, matchWrap());
@@ -420,6 +457,13 @@ public final class MainActivity extends Activity {
                     sourceFaces = foundSource;
                     targetBitmap = result.firstFrame;
                     targetFaces = result.firstFrameFaces;
+                    videoDurationMs = result.durationMs;
+                    long minDuration = Math.min(2000L, videoDurationMs);
+                    selectedExportDurationMs = minDuration;
+                    exportDurationSeekBar.setEnabled(videoDurationMs > minDuration);
+                    exportDurationSeekBar.setProgress(0);
+                    exportDurationLabel.setText("Selected duration: " + formatDuration(selectedExportDurationMs)
+                            + " (from the beginning of the video; maximum " + formatDuration(videoDurationMs) + ")");
                     selectedSourceFace = -1;
                     selectedTargetFace = -1;
                     sourcePreview.setImageBitmap(finalSource);
@@ -546,23 +590,28 @@ public final class MainActivity extends Activity {
         final Uri videoUri = targetVideoUri;
         exportVideoButton.setEnabled(false);
         processVideoFrameButton.setEnabled(false);
-        setStatus("Swapping sampled video frames and encoding a 2-second H.264 MP4 locally…");
+        final long durationMs = selectedExportDurationMs > 0 ? selectedExportDurationMs : Math.min(2000L, videoDurationMs);
+        final int fps = exportFpsSpinner != null && exportFpsSpinner.getSelectedItemPosition() == 1 ? 24 : 5;
+        setStatus("Swapping video frames and encoding a " + formatDuration(durationMs)
+                + " H.264 MP4 locally at " + fps + " FPS…");
         modelExecutor.execute(() -> {
-            java.io.File output = new java.io.File(getCacheDir(), "faceswap-test-export.mp4");
+            java.io.File output = new java.io.File(getCacheDir(), "faceswap-export.mp4");
             try {
                 int count = com.rate5.faceswapstudio.facefusion.VideoMp4Exporter
-                        .exportTwoSecondSilentTest(getApplicationContext(), videoUri, output,
+                        .exportSelectedSegment(getApplicationContext(), videoUri, output,
                                 detectorFile, arcFaceFile, swapperFile,
                                 landmarkFile, meshFile,
-                                source, sourceFace, firstFrame, targetFace, 0.5f, 12);
+                                source, sourceFace, firstFrame, targetFace, 0.5f, 12,
+                                0L, durationMs, fps);
                 if (!output.isFile() || output.length() <= 0 || count <= 0) {
                     throw new IllegalStateException("The encoder did not create a playable MP4.");
                 }
                 runOnUiThread(() -> {
                     pendingVideoExport = output;
                     setStatus("MP4 encoding completed (" + count + " frames). Saving to Downloads/FaceSwap Studio…");
-                    appendLog("H.264 MP4 test encoded locally: " + count
-                            + " frames at 5 fps. Original audio is not included in this test export.");
+                    appendLog("H.264 MP4 encoded locally: " + count + " frames at " + fps
+                            + " FPS for " + formatDuration(durationMs)
+                            + ". Audio is not yet preserved in this video-export stage.");
                     modelExecutor.execute(() -> autoSaveVideoToDownloads(output));
                     updateControls();
                 });
@@ -575,6 +624,13 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private String formatDuration(long durationMs) {
+        long totalSeconds = Math.max(0, durationMs / 1000L);
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return minutes > 0 ? minutes + "m " + seconds + "s" : seconds + "s";
     }
 
     private void autoSaveVideoToDownloads(java.io.File sourceFile) {
