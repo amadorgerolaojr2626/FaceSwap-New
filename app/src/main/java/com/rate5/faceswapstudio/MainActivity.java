@@ -7,6 +7,7 @@ import android.content.ContentValues;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.DocumentsContract;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.database.Cursor;
@@ -57,6 +58,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_ALL_MODELS = 4209;
     private static final int REQUEST_2DFAN4_MODEL = 4210;
     private static final int REQUEST_MEDIAPIPE_MODEL = 4211;
+    private static final int REQUEST_MODEL_FOLDER = 4212;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
@@ -172,7 +174,11 @@ public final class MainActivity extends Activity {
         installAllModelsButton.setText("Install All 3 Models (select together)");
         installAllModelsButton.setOnClickListener(view -> chooseAllModels());
         root.addView(installAllModelsButton, matchWrap());
-        TextView batchHint = label("Select the three ONNX files in one picker. The app matches detector, ArcFace, and INSwapper by filename, then validates each model.");
+        Button installModelFolderButton = new Button(this);
+        installModelFolderButton.setText("Select Model Folder (install all found models)");
+        installModelFolderButton.setOnClickListener(view -> chooseModelFolder());
+        root.addView(installModelFolderButton, matchWrap());
+        TextView batchHint = label("Choose the folder containing your model files. The app scans it, identifies supported models by filename, then validates and installs them locally. You can also select multiple files together.");
         root.addView(batchHint, matchWrap());
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
         addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
@@ -260,6 +266,19 @@ public final class MainActivity extends Activity {
         if (requestCode == REQUEST_ALL_MODELS) {
             if (resultCode == RESULT_OK && data != null) installSelectedModelBatch(data);
             else appendLog("Bulk model selection cancelled.");
+            return;
+        }
+        if (requestCode == REQUEST_MODEL_FOLDER) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri treeUri = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(
+                            treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (SecurityException ignored) { }
+                scanAndInstallModelFolder(treeUri);
+            } else {
+                appendLog("Model folder selection cancelled.");
+            }
             return;
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
@@ -885,6 +904,85 @@ public final class MainActivity extends Activity {
         labelParams.bottomMargin = dp(8);
         root.addView(modelLabel, labelParams);
         modelLabels.put(requestCode, modelLabel);
+    }
+
+    private void chooseModelFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, REQUEST_MODEL_FOLDER);
+    }
+
+    private void scanAndInstallModelFolder(Uri treeUri) {
+        setStatus("Scanning selected model folder for supported files…");
+        modelExecutor.execute(() -> {
+            try {
+                List<Uri> files = new ArrayList<>();
+                String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+                collectModelDocuments(treeUri, rootId, files, 0);
+                if (files.isEmpty()) {
+                    runOnUiThread(() -> setStatus("No files found in that folder. Choose the folder containing SCRFD, ArcFace, INSwapper, and Face Mesh model files."));
+                    return;
+                }
+                Intent batch = new Intent();
+                android.content.ClipData clip = null;
+                for (Uri fileUri : files) {
+                    if (clip == null) {
+                        clip = android.content.ClipData.newUri(getContentResolver(),
+                                "FaceSwap model files", fileUri);
+                    } else {
+                        clip.addItem(new android.content.ClipData.Item(fileUri));
+                    }
+                }
+                batch.setClipData(clip);
+                runOnUiThread(() -> {
+                    appendLog("Found " + files.size() + " candidate file(s) in selected folder.");
+                    installSelectedModelBatch(batch);
+                });
+            } catch (Exception error) {
+                String detail = describeError(error);
+                runOnUiThread(() -> setStatus("Could not scan the selected model folder: " + detail));
+            }
+        });
+    }
+
+    private void collectModelDocuments(Uri treeUri, String parentDocumentId,
+                                       List<Uri> output, int depth) throws Exception {
+        if (depth > 5 || output.size() >= 100) return;
+        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri, parentDocumentId);
+        String[] projection = new String[] {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+        try (Cursor cursor = getContentResolver().query(
+                childrenUri, projection, null, null, null)) {
+            if (cursor == null) return;
+            int idColumn = cursor.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameColumn = cursor.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int mimeColumn = cursor.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_MIME_TYPE);
+            while (cursor.moveToNext() && output.size() < 100) {
+                String documentId = cursor.getString(idColumn);
+                String name = cursor.getString(nameColumn);
+                String mime = cursor.getString(mimeColumn);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    collectModelDocuments(treeUri, documentId, output, depth + 1);
+                } else if (isSupportedModelFilename(name)) {
+                    output.add(DocumentsContract.buildDocumentUriUsingTree(
+                            treeUri, documentId));
+                }
+            }
+        }
+    }
+
+    private boolean isSupportedModelFilename(String filename) {
+        if (filename == null) return false;
+        String name = filename.toLowerCase(java.util.Locale.US);
+        return name.endsWith(".onnx") || name.endsWith(".task");
     }
 
     private void chooseAllModels() {
