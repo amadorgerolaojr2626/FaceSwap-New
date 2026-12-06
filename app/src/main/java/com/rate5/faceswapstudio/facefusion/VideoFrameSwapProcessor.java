@@ -102,22 +102,31 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                     || cachedSourceImage != sourceImage || cachedSourceFace != sourceFace) {
                 TwoDfan4Landmarker.Result sourceResult =
                         TwoDfan4Landmarker.detect(sourceImage, sourceFace, landmarker);
-                if (sourceResult.confidence < 0.35f) {
-                    throw new IllegalStateException("2DFAN4 source landmark confidence is too low.");
-                }
-                cachedSourceLandmarks68 = sourceResult.pointsXY;
+                cachedSourceLandmarks68 = sourceResult.confidence >= 0.35f
+                        ? sourceResult.pointsXY : null;
                 cachedSourceImage = sourceImage;
                 cachedSourceFace = sourceFace;
             }
-            TwoDfan4Landmarker.Result targetResult =
-                    TwoDfan4Landmarker.detect(frame, targetFace, landmarker);
-            if (targetResult.confidence < 0.35f) {
-                throw new IllegalStateException("2DFAN4 target landmark confidence is too low in this frame.");
+            if (cachedSourceLandmarks68 != null) {
+                TwoDfan4Landmarker.Result targetResult =
+                        TwoDfan4Landmarker.detect(frame, targetFace, landmarker);
+                if (targetResult.confidence >= 0.35f) {
+                    result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                            sourceImage, sourceFace, cachedSourceLandmarks68,
+                            frame, targetFace, targetResult.pointsXY,
+                            arcFace, swapper, emap, weight, featherPixels);
+                } else {
+                    // Keep the frame usable when a profile/occluded pose makes
+                    // the optional 68-point prediction unreliable.
+                    result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                            sourceImage, sourceFace, frame, targetFace,
+                            arcFace, swapper, emap, weight, featherPixels);
+                }
+            } else {
+                result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                        sourceImage, sourceFace, frame, targetFace,
+                        arcFace, swapper, emap, weight, featherPixels);
             }
-            result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                    sourceImage, sourceFace, cachedSourceLandmarks68,
-                    frame, targetFace, targetResult.pointsXY,
-                    arcFace, swapper, emap, weight, featherPixels);
         } else {
             result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
                     sourceImage, sourceFace, frame, targetFace,
