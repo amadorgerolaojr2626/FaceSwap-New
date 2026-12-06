@@ -135,7 +135,12 @@ public final class FaceFusionPasteBack {
             }
         }
 
-        if (targetLandmarks != null) {
+        if (targetLandmarks68 != null && targetLandmarks68.length == 478 * 2) {
+            // Preserve the target's live mouth region using the actual MediaPipe
+            // lip contour. The SCRFD five-point ellipse was too small to retain
+            // a protruding tongue or food crossing the lips during licking/eating.
+            preserveTargetMouthMesh(base, original, width, height, targetLandmarks68);
+        } else if (targetLandmarks != null) {
             preserveTargetMouth(base, original, width, height, targetLandmarks);
         }
 
@@ -144,6 +149,53 @@ public final class FaceFusionPasteBack {
         return result;
     }
 
+
+    /**
+     * Preserves the target's mouth, visible tongue, and nearby food using
+     * MediaPipe lip landmarks. The protected soft region extends below the
+     * lips so a tongue protruding while licking is not painted over by the
+     * generated identity. Coordinates are in the original target frame.
+     */
+    private static void preserveTargetMouthMesh(int[] composed, int[] original,
+            int width, int height, float[] mesh) {
+        if (mesh == null || mesh.length != 478 * 2) return;
+        int[] ids = {61, 291, 13, 14};
+        for (int id : ids) {
+            if (id < 0 || id >= 478 || !Float.isFinite(mesh[id * 2])
+                    || !Float.isFinite(mesh[id * 2 + 1])) return;
+        }
+        double leftX = mesh[61 * 2], leftY = mesh[61 * 2 + 1];
+        double rightX = mesh[291 * 2], rightY = mesh[291 * 2 + 1];
+        double upperX = mesh[13 * 2], upperY = mesh[13 * 2 + 1];
+        double lowerX = mesh[14 * 2], lowerY = mesh[14 * 2 + 1];
+        double mouthWidth = Math.hypot(rightX - leftX, rightY - leftY);
+        if (!Double.isFinite(mouthWidth) || mouthWidth < 2.0) return;
+
+        double centerX = (leftX + rightX) * 0.5;
+        double lipCenterY = (upperY + lowerY) * 0.5;
+        // Bias the protected zone downward to include a protruding tongue.
+        double centerY = lipCenterY + mouthWidth * 0.24;
+        double radiusX = mouthWidth * 1.22;
+        double radiusY = Math.max(mouthWidth * 0.92,
+                Math.abs(lowerY - upperY) * 2.8);
+        int x1 = clamp((int) Math.floor(centerX - radiusX - 2), 0, width);
+        int y1 = clamp((int) Math.floor(centerY - radiusY - 2), 0, height);
+        int x2 = clamp((int) Math.ceil(centerX + radiusX + 2), 0, width);
+        int y2 = clamp((int) Math.ceil(centerY + radiusY + 2), 0, height);
+        double feather = Math.max(3.0, Math.min(radiusX, radiusY) * 0.20);
+        for (int y = y1; y < y2; y++) {
+            for (int x = x1; x < x2; x++) {
+                double nx = (x - centerX) / radiusX;
+                double ny = (y - centerY) / radiusY;
+                double radial = Math.sqrt(nx * nx + ny * ny);
+                if (radial >= 1.0) continue;
+                double edge = (1.0 - radial) * Math.min(radiusX, radiusY);
+                double alpha = smoothstep(0.0, feather, edge);
+                int index = y * width + x;
+                composed[index] = blend(composed[index], original[index], alpha);
+            }
+        }
+    }
 
     /**
      * Keeps the target's mouth expression and any object crossing the lips.
