@@ -171,7 +171,7 @@ public final class MainActivity extends Activity {
         addModelButton(root, "Install INSwapper 128 FP16", REQUEST_INSWAPPER_MODEL);
         addModelButton(root, "Install MediaPipe Face Mesh (468/478 points)", REQUEST_FACEMESH_MODEL);
         addModelButton(root, "Install optional 2DFAN4 68-point fallback", REQUEST_2DFAN4_MODEL);
-        root.addView(label("Optional model for detailed jaw, cheek, eye, nose, and mouth landmarks. It will be validated first; it will not change the working swap mask until tested."), matchWrap());
+        root.addView(label("Primary 468-point facial landmark scanner for still-image swaps. When installed, it guides face alignment and the detailed face mask; 2DFAN4 remains available as a fallback."), matchWrap());
 
         root.addView(sectionTitle("4. Face selection and swap"));
         detectButton = new Button(this);
