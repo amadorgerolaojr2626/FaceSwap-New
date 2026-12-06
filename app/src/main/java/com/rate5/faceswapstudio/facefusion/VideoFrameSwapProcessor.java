@@ -1,53 +1,59 @@
 package com.rate5.faceswapstudio.facefusion;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 
 import java.io.File;
 import java.util.List;
 
 /**
- * Per-frame FaceFusion swap stage for a selected, consenting video subject.
- * Uses 2DFAN4 68-point landmarks for source/target alignment and target-mask
- * compositing when the optional landmark model is installed. INSwapper still
- * receives its required five-point alignment derived from those 68 points.
+ * Stateful per-frame video swapper. It reuses the approved still-image
+ * FaceFusion compositor and settings; MediaPipe 478 is preferred for every
+ * frame when the installed face_landmarker.task model is available.
  */
 public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final ScrfdFaceDetector detector;
     private final ArcFaceOnnxRunner arcFace;
     private final InSwapperOnnxRunner swapper;
     private final TwoDfan4OnnxRunner landmarker;
+    private final MediaPipeFaceMeshLandmarker meshLandmarker;
     private final float[] emap;
     private final float weight;
     private final int featherPixels;
     private float[] cachedSourceLandmarks68;
+    private float[] cachedSourceMesh478;
     private Bitmap cachedSourceImage;
     private ScrfdOutputDecoder.Detection cachedSourceFace;
-    private float anchorX;
-    private float anchorY;
-    private float anchorWidth;
-    private float anchorHeight;
+    private float anchorX, anchorY, anchorWidth, anchorHeight;
     private static final float TRACK_SMOOTHING = 0.28f;
     private boolean closed;
 
-    /** Backward-compatible constructor: uses SCRFD's five landmarks. */
+    /** Backward-compatible five-point fallback constructor. */
     public VideoFrameSwapProcessor(File detectorModel, File arcFaceModel,
-                                   File swapperModel, File swapperModelForEmap,
-                                   Bitmap firstFrame,
-                                   ScrfdOutputDecoder.Detection selectedFirstFrameFace,
-                                   float faceSwapperWeight, int featherPixels)
-            throws Exception {
-        this(detectorModel, arcFaceModel, swapperModel, swapperModelForEmap,
-                null, firstFrame, selectedFirstFrameFace,
+            File swapperModel, File swapperModelForEmap, Bitmap firstFrame,
+            ScrfdOutputDecoder.Detection selectedFirstFrameFace,
+            float faceSwapperWeight, int featherPixels) throws Exception {
+        this(null, null, detectorModel, arcFaceModel, swapperModel,
+                swapperModelForEmap, null, firstFrame, selectedFirstFrameFace,
                 faceSwapperWeight, featherPixels);
     }
 
-    /** Uses 68-point landmarks whenever a valid optional 2DFAN4 file is supplied. */
+    /** Backward-compatible optional 68-point fallback constructor. */
     public VideoFrameSwapProcessor(File detectorModel, File arcFaceModel,
-                                   File swapperModel, File swapperModelForEmap,
-                                   File landmarkModel, Bitmap firstFrame,
-                                   ScrfdOutputDecoder.Detection selectedFirstFrameFace,
-                                   float faceSwapperWeight, int featherPixels)
-            throws Exception {
+            File swapperModel, File swapperModelForEmap, File landmarkModel,
+            Bitmap firstFrame, ScrfdOutputDecoder.Detection selectedFirstFrameFace,
+            float faceSwapperWeight, int featherPixels) throws Exception {
+        this(null, null, detectorModel, arcFaceModel, swapperModel,
+                swapperModelForEmap, landmarkModel, firstFrame,
+                selectedFirstFrameFace, faceSwapperWeight, featherPixels);
+    }
+
+    /** Preferred constructor: same 478-point mesh path and compositor as still-image mode. */
+    public VideoFrameSwapProcessor(Context context, File meshModel,
+            File detectorModel, File arcFaceModel, File swapperModel,
+            File swapperModelForEmap, File landmarkModel, Bitmap firstFrame,
+            ScrfdOutputDecoder.Detection selectedFirstFrameFace,
+            float faceSwapperWeight, int featherPixels) throws Exception {
         if (detectorModel == null || arcFaceModel == null || swapperModel == null
                 || swapperModelForEmap == null || firstFrame == null
                 || selectedFirstFrameFace == null) {
@@ -57,20 +63,25 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         ArcFaceOnnxRunner arc = null;
         InSwapperOnnxRunner ins = null;
         TwoDfan4OnnxRunner fan = null;
+        MediaPipeFaceMeshLandmarker mesh = null;
         try {
             arc = new ArcFaceOnnxRunner(arcFaceModel.getAbsolutePath());
             ins = new InSwapperOnnxRunner(swapperModel.getAbsolutePath());
             emap = OnnxLastFloatInitializerReader.extractInSwapperEmap(swapperModelForEmap);
-            if (landmarkModel != null && landmarkModel.isFile()) {
+            if (context != null && meshModel != null && meshModel.isFile()) {
+                mesh = new MediaPipeFaceMeshLandmarker(context, meshModel);
+            } else if (landmarkModel != null && landmarkModel.isFile()) {
                 fan = new TwoDfan4OnnxRunner(landmarkModel.getAbsolutePath());
             }
             arcFace = arc;
             swapper = ins;
             landmarker = fan;
+            meshLandmarker = mesh;
         } catch (Exception error) {
             if (arc != null) try { arc.close(); } catch (Exception ignored) { }
             if (ins != null) try { ins.close(); } catch (Exception ignored) { }
             if (fan != null) try { fan.close(); } catch (Exception ignored) { }
+            if (mesh != null) try { mesh.close(); } catch (Exception ignored) { }
             try { detector.close(); } catch (Exception ignored) { }
             throw error;
         }
@@ -84,10 +95,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                 / firstFrame.getHeight();
     }
 
-    /** Returns a new swapped frame, or null when no suitable target face is found. */
     public synchronized Bitmap process(Bitmap frame, Bitmap sourceImage,
-                                       ScrfdOutputDecoder.Detection sourceFace)
-            throws Exception {
+            ScrfdOutputDecoder.Detection sourceFace) throws Exception {
         if (closed) throw new IllegalStateException("Video frame processor is closed.");
         if (frame == null || sourceImage == null || sourceFace == null) {
             throw new IllegalArgumentException("Frame and selected source face are required.");
@@ -97,9 +106,30 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         if (targetFace == null) return null;
 
         Bitmap result;
-        if (landmarker != null) {
-            if (cachedSourceLandmarks68 == null
-                    || cachedSourceImage != sourceImage || cachedSourceFace != sourceFace) {
+        if (meshLandmarker != null) {
+            if (cachedSourceMesh478 == null || cachedSourceImage != sourceImage
+                    || cachedSourceFace != sourceFace) {
+                MediaPipeFaceMeshLandmarker.Result sourceMesh =
+                        meshLandmarker.detect(sourceImage, sourceFace);
+                cachedSourceMesh478 = sourceMesh.landmarkCount == 478
+                        ? sourceMesh.pointsXY : null;
+                cachedSourceImage = sourceImage;
+                cachedSourceFace = sourceFace;
+            }
+            if (cachedSourceMesh478 == null) {
+                throw new IllegalStateException("MediaPipe did not return 478 source landmarks.");
+            }
+            MediaPipeFaceMeshLandmarker.Result targetMesh =
+                    meshLandmarker.detect(frame, targetFace);
+            if (targetMesh.landmarkCount != 478) {
+                throw new IllegalStateException("MediaPipe did not return 478 target landmarks.");
+            }
+            result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMesh(
+                    sourceImage, sourceFace, cachedSourceMesh478, frame, targetFace,
+                    targetMesh.pointsXY, arcFace, swapper, emap, weight, featherPixels);
+        } else if (landmarker != null) {
+            if (cachedSourceLandmarks68 == null || cachedSourceImage != sourceImage
+                    || cachedSourceFace != sourceFace) {
                 TwoDfan4Landmarker.Result sourceResult =
                         TwoDfan4Landmarker.detect(sourceImage, sourceFace, landmarker);
                 cachedSourceLandmarks68 = sourceResult.confidence >= 0.35f
@@ -112,12 +142,10 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                         TwoDfan4Landmarker.detect(frame, targetFace, landmarker);
                 if (targetResult.confidence >= 0.35f) {
                     result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                            sourceImage, sourceFace, cachedSourceLandmarks68,
-                            frame, targetFace, targetResult.pointsXY,
-                            arcFace, swapper, emap, weight, featherPixels);
+                            sourceImage, sourceFace, cachedSourceLandmarks68, frame,
+                            targetFace, targetResult.pointsXY, arcFace, swapper,
+                            emap, weight, featherPixels);
                 } else {
-                    // Keep the frame usable when a profile/occluded pose makes
-                    // the optional 68-point prediction unreliable.
                     result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
                             sourceImage, sourceFace, frame, targetFace,
                             arcFace, swapper, emap, weight, featherPixels);
@@ -149,33 +177,24 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             double scale = Math.abs(Math.log(Math.max(0.01, w) / Math.max(0.01, anchorWidth)))
                     + Math.abs(Math.log(Math.max(0.01, h) / Math.max(0.01, anchorHeight)));
             double distance = position + 0.12 * scale;
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                best = face;
-            }
+            if (distance < bestDistance) { bestDistance = distance; best = face; }
         }
         return bestDistance <= 0.22 ? best : null;
     }
 
     private void updateTrackAnchor(ScrfdOutputDecoder.Detection face, Bitmap frame) {
-        float nextX = centerX(face) / frame.getWidth();
-        float nextY = centerY(face) / frame.getHeight();
-        float nextWidth = (face.box[2] - face.box[0]) / frame.getWidth();
-        float nextHeight = (face.box[3] - face.box[1]) / frame.getHeight();
-        anchorX = smooth(anchorX, nextX);
-        anchorY = smooth(anchorY, nextY);
-        anchorWidth = smooth(anchorWidth, nextWidth);
-        anchorHeight = smooth(anchorHeight, nextHeight);
+        anchorX = smooth(anchorX, centerX(face) / frame.getWidth());
+        anchorY = smooth(anchorY, centerY(face) / frame.getHeight());
+        anchorWidth = smooth(anchorWidth, (face.box[2] - face.box[0]) / frame.getWidth());
+        anchorHeight = smooth(anchorHeight, (face.box[3] - face.box[1]) / frame.getHeight());
     }
 
     private static float smooth(float previous, float next) {
         return previous + TRACK_SMOOTHING * (next - previous);
     }
-
     private static float centerX(ScrfdOutputDecoder.Detection face) {
         return (face.box[0] + face.box[2]) * 0.5f;
     }
-
     private static float centerY(ScrfdOutputDecoder.Detection face) {
         return (face.box[1] + face.box[3]) * 0.5f;
     }
@@ -187,11 +206,10 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         try { detector.close(); } catch (Exception error) { failure = error; }
         try { arcFace.close(); } catch (Exception error) { if (failure == null) failure = error; }
         try { swapper.close(); } catch (Exception error) { if (failure == null) failure = error; }
-        if (landmarker != null) {
-            try { landmarker.close(); } catch (Exception error) {
-                if (failure == null) failure = error;
-            }
-        }
+        if (landmarker != null) try { landmarker.close(); }
+            catch (Exception error) { if (failure == null) failure = error; }
+        if (meshLandmarker != null) try { meshLandmarker.close(); }
+            catch (Exception error) { if (failure == null) failure = error; }
         if (failure != null) throw failure;
     }
 }
