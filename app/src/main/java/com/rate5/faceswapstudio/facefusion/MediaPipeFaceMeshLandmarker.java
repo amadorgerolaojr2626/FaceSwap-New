@@ -53,7 +53,7 @@ public final class MediaPipeFaceMeshLandmarker implements AutoCloseable {
         return new Result(xyz, five);
     }
 
-    private static float[] fivePointAlignment(List<NormalizedLandmark> p, int w, int h) {
+    /** Converts the standard Face Mesh topology into a 68-point contour/feature layout for the existing FaceFusion mask. */\n    public static float[] toFaceFusion68(float[] xyz) {\n        if (xyz == null || xyz.length < MIN_LANDMARKS * 3) throw new IllegalArgumentException("At least 468 XYZ landmarks are required.");\n        int[] map = {234,93,132,58,172,136,150,149,176,148,152,377,400,378,379,365,397, 70,63,105,66,107,336,296,334,293,300, 168,6,197,195,5,4,1,19,94, 33,7,163,144,145,153, 362,382,381,380,374,373, 61,185,40,39,37,0,267,269,270,409,291,375, 78,191,80,81,82,13,312,311};\n        float[] out = new float[136];\n        for (int i=0;i<68;i++) { out[i*2]=xyz[map[i]*3]; out[i*2+1]=xyz[map[i]*3+1]; }\n        return out;\n    }\n\n    private static float[] fivePointAlignment(List<NormalizedLandmark> p, int w, int h) {
         float[] a = midpoint(p, 33, 133, w, h);
         float[] b = midpoint(p, 362, 263, w, h);
         if (a[0] > b[0]) { float[] t = a; a = b; b = t; }
