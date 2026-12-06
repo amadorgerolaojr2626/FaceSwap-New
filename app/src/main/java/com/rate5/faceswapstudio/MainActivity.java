@@ -447,6 +447,10 @@ public final class MainActivity extends Activity {
             setStatus("Install all three FaceFusion models before processing a video frame.");
             return;
         }
+        if (!meshFile.isFile()) {
+            setStatus("Install the same MediaPipe Face Mesh 478 model used by Image Swap before starting video.");
+            return;
+        }
         final Bitmap source = sourceBitmap;
         final Bitmap firstFrame = targetBitmap;
         final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
@@ -506,6 +510,10 @@ public final class MainActivity extends Activity {
                 getApplicationContext(), ModelAssetStore.Asset.FACE_MESH);
         if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile()) {
             setStatus("Install all three FaceFusion models before exporting.");
+            return;
+        }
+        if (!meshFile.isFile()) {
+            setStatus("Install the same MediaPipe Face Mesh 478 model used by Image Swap before exporting video.");
             return;
         }
         final Bitmap source = sourceBitmap;
