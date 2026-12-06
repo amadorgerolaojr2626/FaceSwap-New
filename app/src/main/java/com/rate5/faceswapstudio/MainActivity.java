@@ -201,7 +201,7 @@ public final class MainActivity extends Activity {
         processVideoFrameButton.setOnClickListener(view -> processSelectedVideoFrame());
         root.addView(processVideoFrameButton, matchWrap());
         exportVideoButton = new Button(this);
-        exportVideoButton.setText("Export 2-second test MP4 (5 fps, silent)");
+        exportVideoButton.setText("Export selected video duration (5 or 24 FPS)");
         exportVideoButton.setEnabled(false);
         exportVideoButton.setOnClickListener(view -> exportSelectedVideo());
         root.addView(exportVideoButton, matchWrap());
