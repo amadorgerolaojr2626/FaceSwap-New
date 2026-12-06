@@ -264,7 +264,9 @@ public final class FaceFusionPasteBack {
      */
     private static float[] sharpenFacialDetails(float[] chw, int size, float[] points,
             double a, double b, double tx, double c, double d, double ty) {
-        if (chw == null || points == null || size < 3) return chw;\n        if (points.length == 478 * 2) return sharpenMeshDetails(chw, size, points, a, b, tx, c, d, ty);\n        if (points.length != 136) return chw;
+        if (chw == null || points == null || size < 3) return chw;
+        if (points.length == 478 * 2) return sharpenMeshDetails(chw, size, points, a, b, tx, c, d, ty);
+        if (points.length != 136) return chw;
         double[] left = average(points, 36, 42);
         double[] right = average(points, 42, 48);
         double[] leftCrop = mapPoint(left[0], left[1], a, b, tx, c, d, ty);
