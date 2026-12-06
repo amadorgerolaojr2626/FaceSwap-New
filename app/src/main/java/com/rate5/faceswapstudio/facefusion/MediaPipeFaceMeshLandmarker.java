@@ -31,20 +31,24 @@ public final class MediaPipeFaceMeshLandmarker implements AutoCloseable {
     public Result detect(Bitmap bitmap) {
         if (bitmap == null || bitmap.isRecycled()) throw new IllegalArgumentException("A valid image is required.");
         MPImage image = new BitmapImageBuilder(bitmap).build();
-        FaceLandmarkerResult result = landmarker.detect(image);
-        List<List<NormalizedLandmark>> faces = result.faceLandmarks();
-        if (faces == null || faces.isEmpty()) throw new IllegalStateException("MediaPipe did not find a face.");
-        List<NormalizedLandmark> points = faces.get(0);
-        if (points.size() < MIN_LANDMARKS) throw new IllegalStateException("MediaPipe returned fewer than 468 landmarks.");
-        float[] xyz = new float[points.size() * 3];
-        for (int i = 0; i < points.size(); i++) {
-            NormalizedLandmark p = points.get(i);
-            xyz[i * 3] = p.x() * bitmap.getWidth();
-            xyz[i * 3 + 1] = p.y() * bitmap.getHeight();
-            xyz[i * 3 + 2] = p.z() * bitmap.getWidth();
+        try {
+            FaceLandmarkerResult result = landmarker.detect(image);
+            List<List<NormalizedLandmark>> faces = result.faceLandmarks();
+            if (faces == null || faces.isEmpty()) throw new IllegalStateException("MediaPipe did not find a face.");
+            List<NormalizedLandmark> points = faces.get(0);
+            if (points.size() < MIN_LANDMARKS) throw new IllegalStateException("MediaPipe returned fewer than 468 landmarks.");
+            float[] xyz = new float[points.size() * 3];
+            for (int i = 0; i < points.size(); i++) {
+                NormalizedLandmark p = points.get(i);
+                xyz[i * 3] = p.x() * bitmap.getWidth();
+                xyz[i * 3 + 1] = p.y() * bitmap.getHeight();
+                xyz[i * 3 + 2] = p.z() * bitmap.getWidth();
+            }
+            float[] five = fivePointAlignment(points, bitmap.getWidth(), bitmap.getHeight());
+            return new Result(xyz, five);
+        } finally {
+            image.close();
         }
-        float[] five = fivePointAlignment(points, bitmap.getWidth(), bitmap.getHeight());
-        return new Result(xyz, five);
     }
 
     /** Converts Face Mesh topology into a 68-point layout for FaceFusion's existing mask builder. */
