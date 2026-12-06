@@ -39,6 +39,13 @@ public final class VideoExportForegroundService extends Service {
     public static final String EXTRA_MESSAGE = "message";
     public static final String EXTRA_RUNNING = "running";
     private static volatile ExportRequest pendingRequest;
+    private static volatile boolean exportRunning;
+    private static volatile int lastProgressPercent;
+    private static volatile String lastProgressMessage = "No video export is running.";
+
+    public static boolean isExportRunning() { return exportRunning; }
+    public static int getLastProgressPercent() { return lastProgressPercent; }
+    public static String getLastProgressMessage() { return lastProgressMessage; }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -67,11 +74,14 @@ public final class VideoExportForegroundService extends Service {
         context.startService(intent);
     }
 
-    public static void startExport(Context context, Uri videoUri,
+    public static synchronized void startExport(Context context, Uri videoUri,
             File detector, File arcFace, File swapper, File landmark, File mesh,
             Bitmap source, ScrfdOutputDecoder.Detection sourceFace, Bitmap firstFrame,
             ScrfdOutputDecoder.Detection targetFace, long startMs, long endMs, int fps) {
-        if (pendingRequest != null) throw new IllegalStateException("A video export is already starting.");
+        if (exportRunning || pendingRequest != null) throw new IllegalStateException("A video export is already running.");
+        exportRunning = true;
+        lastProgressPercent = 0;
+        lastProgressMessage = "Preparing video export…";
         pendingRequest = new ExportRequest(videoUri, detector, arcFace, swapper, landmark, mesh,
                 source, sourceFace, firstFrame, targetFace, startMs, endMs, fps);
         Intent intent = new Intent(context, VideoExportForegroundService.class).setAction(ACTION_START);
@@ -214,6 +224,9 @@ public final class VideoExportForegroundService extends Service {
     }
 
     private void sendProgress(String message, int percent, boolean running) {
+        exportRunning = running;
+        lastProgressPercent = Math.max(0, Math.min(100, percent));
+        lastProgressMessage = message == null ? "Video export" : message;
         Intent update = new Intent(ACTION_PROGRESS);
         update.setPackage(getPackageName());
         update.putExtra(EXTRA_MESSAGE, message);
@@ -225,6 +238,11 @@ public final class VideoExportForegroundService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public void onDestroy() {
+        if (exportRunning) {
+            exportRunning = false;
+            lastProgressMessage = "Processing stopped. Reopen the video export to try again.";
+            lastProgressPercent = 0;
+        }
         cancelled.set(true);
         worker.shutdownNow();
         super.onDestroy();
