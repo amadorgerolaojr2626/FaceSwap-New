@@ -34,6 +34,10 @@ public final class VideoExportForegroundService extends Service {
     private static final int NOTIFICATION_ID = 8701;
     private static final String ACTION_START = "com.rate5.faceswapstudio.action.START_EXPORT";
     private static final String ACTION_CANCEL = "com.rate5.faceswapstudio.action.CANCEL_EXPORT";
+    public static final String ACTION_PROGRESS = "com.rate5.faceswapstudio.action.EXPORT_PROGRESS";
+    public static final String EXTRA_PERCENT = "percent";
+    public static final String EXTRA_MESSAGE = "message";
+    public static final String EXTRA_RUNNING = "running";
     private static volatile ExportRequest pendingRequest;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -56,6 +60,11 @@ public final class VideoExportForegroundService extends Service {
             this.firstFrame=firstFrame; this.targetFace=targetFace; this.startMs=startMs;
             this.endMs=endMs; this.fps=fps;
         }
+    }
+
+    public static void cancelExport(Context context) {
+        Intent intent = new Intent(context, VideoExportForegroundService.class).setAction(ACTION_CANCEL);
+        context.startService(intent);
     }
 
     public static void startExport(Context context, Uri videoUri,
@@ -125,16 +134,19 @@ public final class VideoExportForegroundService extends Service {
             Uri saved = saveToDownloads(outputFile);
             if (saved == null) throw new IllegalStateException("Could not save the MP4 to Downloads.");
             updateNotification("Video saved to Downloads/FaceSwap Studio", 100, 100, false);
+            sendProgress("Completed — saved to Downloads/FaceSwap Studio", 100, false);
             notifications.notify(NOTIFICATION_ID + 1, buildFinishedNotification(
                     "Video export complete", "Saved to Downloads/FaceSwap Studio"));
         } catch (InterruptedException error) {
             if (outputFile != null && outputFile.exists()) outputFile.delete();
             updateNotification("Video export cancelled", 0, 0, false);
+            sendProgress("Cancelled", 0, false);
             notifications.notify(NOTIFICATION_ID + 1, buildFinishedNotification(
                     "Video export cancelled", "The temporary export was discarded."));
         } catch (Exception error) {
             String detail = error.getClass().getSimpleName() + ": " + error.getMessage();
             updateNotification("Video export failed", 0, 0, false);
+            sendProgress("Export failed: " + error.getMessage(), 0, false);
             notifications.notify(NOTIFICATION_ID + 1, buildFinishedNotification(
                     "Video export failed", detail.length() > 120 ? detail.substring(0, 117) + "…" : detail));
         } finally {
@@ -197,6 +209,17 @@ public final class VideoExportForegroundService extends Service {
     private void updateNotification(String message, int progress, int max, boolean ongoing) {
         if (notifications != null) notifications.notify(NOTIFICATION_ID,
                 buildNotification(message, progress, max, ongoing));
+        int percent = max <= 0 ? 0 : Math.max(0, Math.min(100, progress * 100 / max));
+        sendProgress(message, percent, ongoing);
+    }
+
+    private void sendProgress(String message, int percent, boolean running) {
+        Intent update = new Intent(ACTION_PROGRESS);
+        update.setPackage(getPackageName());
+        update.putExtra(EXTRA_MESSAGE, message);
+        update.putExtra(EXTRA_PERCENT, percent);
+        update.putExtra(EXTRA_RUNNING, running);
+        sendBroadcast(update);
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
