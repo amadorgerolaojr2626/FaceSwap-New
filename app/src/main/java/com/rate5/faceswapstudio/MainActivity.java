@@ -724,8 +724,10 @@ Model weights have separate licenses; INSwapper is marked non-commercial.");
                 if (useMesh) {
                     com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result sm = mesh.detect(source);
                     com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result tm = mesh.detect(target);
+                    float[] sourceMesh68 = com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.toFaceFusion68(sm.pointsXYZ);
+                    float[] targetMesh68 = com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.toFaceFusion68(tm.pointsXYZ);
                     composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                            source, sourceFace, sm.fivePointsXY, target, targetFace, tm.fivePointsXY,
+                            source, sourceFace, sourceMesh68, target, targetFace, targetMesh68,
                             arcFace, swapper, emap, 0.5f, 12);
                 } else if (use68) {
                     com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result s68 = com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.detect(source, sourceFace, landmarker);
