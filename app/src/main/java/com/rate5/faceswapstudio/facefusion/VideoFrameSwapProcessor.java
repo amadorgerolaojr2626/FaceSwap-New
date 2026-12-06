@@ -7,28 +7,44 @@ import java.util.List;
 
 /**
  * Per-frame FaceFusion swap stage for a selected, consenting video subject.
- * Reuses the existing SCRFD + ArcFace + INSwapper pipeline on each frame.
- * The first-frame face location is used as a lightweight continuity anchor;
- * callers must not treat this as a substitute for a production tracker.
+ * Uses 2DFAN4's 68 landmarks for full-face alignment and contour compositing
+ * whenever the optional 2DFAN4 model is installed. INSwapper still receives
+ * its required canonical five-point 128px crop.
  */
 public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final ScrfdFaceDetector detector;
     private final ArcFaceOnnxRunner arcFace;
     private final InSwapperOnnxRunner swapper;
+    private final TwoDfan4OnnxRunner landmarker;
     private final float[] emap;
     private final float weight;
     private final int featherPixels;
-    // Smoothed normalized face geometry; updated only after a confident match.
     private float anchorX;
     private float anchorY;
     private float anchorWidth;
     private float anchorHeight;
+    private float[] cachedSourceLandmarks68;
+    private Bitmap cachedSourceBitmap;
+    private ScrfdOutputDecoder.Detection cachedSourceFace;
     private static final float TRACK_SMOOTHING = 0.28f;
     private boolean closed;
 
+    /** Backward-compatible five-point constructor. */
     public VideoFrameSwapProcessor(File detectorModel, File arcFaceModel,
                                    File swapperModel, File swapperModelForEmap,
                                    Bitmap firstFrame,
+                                   ScrfdOutputDecoder.Detection selectedFirstFrameFace,
+                                   float faceSwapperWeight, int featherPixels)
+            throws Exception {
+        this(detectorModel, arcFaceModel, swapperModel, swapperModelForEmap,
+                null, firstFrame, selectedFirstFrameFace,
+                faceSwapperWeight, featherPixels);
+    }
+
+    /** Uses 68-point full-face processing when a valid 2DFAN4 model is supplied. */
+    public VideoFrameSwapProcessor(File detectorModel, File arcFaceModel,
+                                   File swapperModel, File swapperModelForEmap,
+                                   File landmarkModel, Bitmap firstFrame,
                                    ScrfdOutputDecoder.Detection selectedFirstFrameFace,
                                    float faceSwapperWeight, int featherPixels)
             throws Exception {
@@ -40,15 +56,21 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         detector = new ScrfdFaceDetector(detectorModel.getAbsolutePath(), 640, 640);
         ArcFaceOnnxRunner arc = null;
         InSwapperOnnxRunner ins = null;
+        TwoDfan4OnnxRunner points = null;
         try {
             arc = new ArcFaceOnnxRunner(arcFaceModel.getAbsolutePath());
             ins = new InSwapperOnnxRunner(swapperModel.getAbsolutePath());
             emap = OnnxLastFloatInitializerReader.extractInSwapperEmap(swapperModelForEmap);
+            if (landmarkModel != null && landmarkModel.isFile()) {
+                points = new TwoDfan4OnnxRunner(landmarkModel.getAbsolutePath());
+            }
             arcFace = arc;
             swapper = ins;
+            landmarker = points;
         } catch (Exception error) {
             if (arc != null) try { arc.close(); } catch (Exception ignored) { }
             if (ins != null) try { ins.close(); } catch (Exception ignored) { }
+            if (points != null) try { points.close(); } catch (Exception ignored) { }
             try { detector.close(); } catch (Exception ignored) { }
             throw error;
         }
@@ -73,12 +95,41 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         List<ScrfdOutputDecoder.Detection> faces = detector.detect(frame, 0.5f);
         ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
         if (targetFace == null) return null;
-        Bitmap result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                sourceImage, sourceFace, frame, targetFace,
-                arcFace, swapper, emap, weight, featherPixels);
-        // Follow gradual subject movement while damping detector jitter.
+
+        Bitmap result;
+        if (landmarker != null) {
+            if (cachedSourceBitmap != sourceImage || cachedSourceFace != sourceFace
+                    || cachedSourceLandmarks68 == null) {
+                TwoDfan4Landmarker.Result sourcePoints =
+                        TwoDfan4Landmarker.detect(sourceImage, sourceFace, landmarker);
+                requireReliableLandmarks(sourcePoints, "source");
+                cachedSourceLandmarks68 = sourcePoints.pointsXY;
+                cachedSourceBitmap = sourceImage;
+                cachedSourceFace = sourceFace;
+            }
+            TwoDfan4Landmarker.Result targetPoints =
+                    TwoDfan4Landmarker.detect(frame, targetFace, landmarker);
+            requireReliableLandmarks(targetPoints, "target video frame");
+            result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                    sourceImage, sourceFace, cachedSourceLandmarks68,
+                    frame, targetFace, targetPoints.pointsXY,
+                    arcFace, swapper, emap, weight, featherPixels);
+        } else {
+            result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                    sourceImage, sourceFace, frame, targetFace,
+                    arcFace, swapper, emap, weight, featherPixels);
+        }
+
         updateTrackAnchor(targetFace, frame);
         return result;
+    }
+
+    private static void requireReliableLandmarks(TwoDfan4Landmarker.Result result,
+                                                  String faceDescription) {
+        if (result == null || result.pointsXY == null || result.confidence < 0.35f) {
+            throw new IllegalStateException("2DFAN4 68-point landmarks are not reliable for the "
+                    + faceDescription + ". Improve face visibility or angle before processing.");
+        }
     }
 
     private ScrfdOutputDecoder.Detection chooseTrackedFace(
@@ -99,7 +150,6 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                 best = face;
             }
         }
-        // Refuse a distant match instead of silently swapping a different person.
         return bestDistance <= 0.22 ? best : null;
     }
 
@@ -133,6 +183,11 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         try { detector.close(); } catch (Exception error) { failure = error; }
         try { arcFace.close(); } catch (Exception error) { if (failure == null) failure = error; }
         try { swapper.close(); } catch (Exception error) { if (failure == null) failure = error; }
+        if (landmarker != null) {
+            try { landmarker.close(); } catch (Exception error) {
+                if (failure == null) failure = error;
+            }
+        }
         if (failure != null) throw failure;
     }
 }
