@@ -25,8 +25,10 @@ public final class FaceFusionInSwapperPipeline {
           targetFive, arc, swap, emap, weight);
   double[] transform = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
           targetFive, FaceLandmarkAlignment.Template.ARCFACE_128);
+  int[] targetAligned = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
+          FaceLandmarkAlignment.Template.ARCFACE_128);
   return FaceFusionPasteBack.compose(target, generated, transform, 128,
-          feather, targetFive, targetMesh478);
+          feather, targetFive, targetMesh478, targetAligned);
  }
  public static float[] swapSelectedTargetFace(Bitmap source,ScrfdOutputDecoder.Detection sf,Bitmap target,ScrfdOutputDecoder.Detection tf,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight)throws Exception{
   if(sf==null||tf==null)throw new IllegalArgumentException("Selected source and target faces are required.");
