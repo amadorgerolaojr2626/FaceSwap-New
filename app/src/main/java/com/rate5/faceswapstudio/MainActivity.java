@@ -104,7 +104,8 @@ public final class MainActivity extends Activity {
         root.addView(title, matchWrap());
 
         TextView intro = new TextView(this);
-        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing\\nModel weights have separate licenses; INSwapper is marked non-commercial.");
+        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing
+Model weights have separate licenses; INSwapper is marked non-commercial.");
         intro.setTextSize(14);
         intro.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams introParams = matchWrap();
@@ -703,22 +704,33 @@ public final class MainActivity extends Activity {
         final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
         final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
         swapButton.setEnabled(false);
+        java.io.File meshFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER);
         java.io.File landmarkFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
-        final boolean use68 = landmarkFile.isFile();
-        setStatus(use68 ? "Running 2DFAN4 68-point landmarks, then FaceFusion swap locally…" : "2DFAN4 is not installed; using the existing five-point fallback…");
+        final boolean useMesh = meshFile.isFile();
+        final boolean use68 = !useMesh && landmarkFile.isFile();
+        setStatus(useMesh ? "Running MediaPipe dense face mesh, then FaceFusion still-image swap…" :
+                (use68 ? "MediaPipe model not installed; using 2DFAN4 68-point fallback…" : "Dense landmark models not installed; using SCRFD five-point alignment…"));
         modelExecutor.execute(() -> {
             try (com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner arcFace =
                          new com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner(arcFaceFile.getAbsolutePath());
                  com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner swapper =
                          new com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner(swapperFile.getAbsolutePath());
+                 com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker mesh = useMesh
+                         ? new com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker(getApplicationContext(), meshFile) : null;
                  com.rate5.faceswapstudio.facefusion.TwoDfan4OnnxRunner landmarker = use68
                          ? new com.rate5.faceswapstudio.facefusion.TwoDfan4OnnxRunner(landmarkFile.getAbsolutePath()) : null) {
                 float[] emap = com.rate5.faceswapstudio.facefusion.OnnxLastFloatInitializerReader.extractInSwapperEmap(swapperFile);
                 Bitmap composed;
-                if (use68) {
+                if (useMesh) {
+                    com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result sm = mesh.detect(source);
+                    com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result tm = mesh.detect(target);
+                    composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                            source, sourceFace, sm.fivePointsXY, target, targetFace, tm.fivePointsXY,
+                            arcFace, swapper, emap, 0.5f, 12);
+                } else if (use68) {
                     com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result s68 = com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.detect(source, sourceFace, landmarker);
                     com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result t68 = com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.detect(target, targetFace, landmarker);
-                    if (s68.confidence < 0.35f || t68.confidence < 0.35f) throw new IllegalStateException("2DFAN4 landmark confidence is too low; check face visibility/angle or remove the optional model to use five-point fallback.");
+                    if (s68.confidence < 0.35f || t68.confidence < 0.35f) throw new IllegalStateException("2DFAN4 landmark confidence is too low; check face visibility/angle.");
                     composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
                             source, sourceFace, s68.pointsXY, target, targetFace, t68.pointsXY, arcFace, swapper, emap, 0.5f, 12);
                 } else {
@@ -729,11 +741,9 @@ public final class MainActivity extends Activity {
                     resultBitmap = composed;
                     resultPreview.setImageBitmap(composed);
                     saveButton.setEnabled(true);
-                    if (use68) {
-                        setStatus("68-point assisted still-image swap finished. Review alignment and mask before saving.");
-                    } else {
-                        setStatus("Still-image swap finished with five-point fallback. Review before saving.");
-                    }
+                    setStatus(useMesh ? "MediaPipe dense-landmark assisted still-image swap finished. Review the result before saving." :
+                            (use68 ? "68-point assisted still-image swap finished. Review alignment and mask before saving." :
+                                    "Still-image swap finished with SCRFD five-point fallback. Review before saving."));
                     updateControls();
                 });
             } catch (Exception error) {
@@ -817,7 +827,7 @@ public final class MainActivity extends Activity {
                 asset = ModelAssetStore.Asset.ARCFACE;
             } else if (name.contains("reswapper") || name.contains("inswapper")) {
                 asset = ModelAssetStore.Asset.INSWAPPER;
-            } else if (name.contains("2dfan4")) {
+            } else if (name.contains("face_landmarker") || name.contains("facemesh") || name.contains("mediapipe")) {\n                asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;\n            } else if (name.contains("2dfan4")) {
                 asset = ModelAssetStore.Asset.TWODFAN4;
             }
             if (asset == null) {
