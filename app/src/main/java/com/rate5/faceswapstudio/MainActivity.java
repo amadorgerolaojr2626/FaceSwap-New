@@ -3,6 +3,10 @@ package com.rate5.faceswapstudio;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.ContentValues;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.database.Cursor;
@@ -537,14 +541,10 @@ public final class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     pendingVideoExport = output;
-                    setStatus("MP4 encoding completed (" + count + " frames). Choose where to save the silent 2-second test video.");
+                    setStatus("MP4 encoding completed (" + count + " frames). Saving to Downloads/FaceSwap Studio…");
                     appendLog("H.264 MP4 test encoded locally: " + count
                             + " frames at 5 fps. Original audio is not included in this test export.");
-                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    intent.setType("video/mp4");
-                    intent.putExtra(Intent.EXTRA_TITLE, "FaceSwapStudio-test.mp4");
-                    startActivityForResult(intent, REQUEST_SAVE_VIDEO);
+                    modelExecutor.execute(() -> autoSaveVideoToDownloads(output));
                     updateControls();
                 });
             } catch (Exception error) {
@@ -556,6 +556,53 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void autoSaveVideoToDownloads(java.io.File sourceFile) {
+        Uri savedUri = null;
+        try {
+            if (sourceFile == null || !sourceFile.isFile() || sourceFile.length() <= 0) {
+                throw new IllegalStateException("The completed MP4 file is missing or empty.");
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                        .format(new java.util.Date());
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, "FaceSwap_" + stamp + ".mp4");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/FaceSwap Studio");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                savedUri = getContentResolver().insert(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (savedUri == null) throw new IllegalStateException("Android could not create the Downloads file.");
+                try (java.io.InputStream input = new java.io.FileInputStream(sourceFile);
+                     java.io.OutputStream output = getContentResolver().openOutputStream(savedUri, "w")) {
+                    if (output == null) throw new IllegalStateException("Could not open the Downloads file.");
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+                    output.flush();
+                }
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(savedUri, ready, null, null);
+            } else {
+                throw new IllegalStateException("Automatic Downloads saving requires Android 10 or newer; use Save As on older Android versions.");
+            }
+            Uri finalUri = savedUri;
+            runOnUiThread(() -> {
+                setStatus("Video saved automatically to Downloads/FaceSwap Studio.");
+                appendLog("Saved completed MP4 to Downloads: " + finalUri);
+            });
+        } catch (Exception error) {
+            if (savedUri != null) {
+                try { getContentResolver().delete(savedUri, null, null); } catch (Exception ignored) { }
+            }
+            String detail = error.getClass().getSimpleName() + ": " + error.getMessage();
+            appendLog("Automatic Downloads save failed: " + detail);
+            runOnUiThread(() -> setStatus("Video export finished, but automatic saving failed: " + detail));
+        }
     }
 
     private void saveVideoToUri(Uri uri) {
