@@ -256,7 +256,8 @@ public final class MainActivity extends Activity {
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
-                    || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL\n                    || requestCode == REQUEST_MEDIAPIPE_MODEL) {
+                    || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL
+                    || requestCode == REQUEST_MEDIAPIPE_MODEL) {
                 appendLog("Model picker cancelled or returned no file (request " + requestCode + ").");
             }
             return;
