@@ -600,8 +600,10 @@ public final class MainActivity extends Activity {
                 try { getContentResolver().delete(savedUri, null, null); } catch (Exception ignored) { }
             }
             String detail = error.getClass().getSimpleName() + ": " + error.getMessage();
-            appendLog("Automatic Downloads save failed: " + detail);
-            runOnUiThread(() -> setStatus("Video export finished, but automatic saving failed: " + detail));
+            runOnUiThread(() -> {
+                appendLog("Automatic Downloads save failed: " + detail);
+                setStatus("Video export finished, but automatic saving failed: " + detail);
+            });
         }
     }
 
