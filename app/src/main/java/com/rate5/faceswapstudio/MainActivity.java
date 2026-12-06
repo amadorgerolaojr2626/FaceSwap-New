@@ -827,7 +827,7 @@ Model weights have separate licenses; INSwapper is marked non-commercial.");
                 asset = ModelAssetStore.Asset.ARCFACE;
             } else if (name.contains("reswapper") || name.contains("inswapper")) {
                 asset = ModelAssetStore.Asset.INSWAPPER;
-            } else if (name.contains("face_landmarker") || name.contains("facemesh") || name.contains("mediapipe")) {\n                asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;\n            } else if (name.contains("2dfan4")) {
+            } else if (name.contains("face_landmarker") || name.contains("facemesh") || name.contains("mediapipe")) {\n                asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;\n            } else if (name.contains("face_landmarker") || name.contains("facemesh") || name.contains("mediapipe")) {\n                asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;\n            } else if (name.contains("2dfan4")) {
                 asset = ModelAssetStore.Asset.TWODFAN4;
             }
             if (asset == null) {
