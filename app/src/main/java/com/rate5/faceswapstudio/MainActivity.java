@@ -31,6 +31,9 @@ import android.widget.Spinner;
 import android.widget.ArrayAdapter;
 import android.widget.VideoView;
 import android.widget.MediaController;
+import android.media.MediaMetadataRetriever;
+import android.view.MotionEvent;
+import android.view.ViewParent;
 
 import com.rate5.faceswapstudio.facefusion.ModelAssetStore;
 import com.rate5.faceswapstudio.facefusion.ScrfdFaceDetector;
@@ -185,7 +188,10 @@ public final class MainActivity extends Activity {
         root.addView(exportStartLabel, matchWrap());
         exportStartSeekBar = new SeekBar(this);
         exportStartSeekBar.setMax(1000);
+        exportStartSeekBar.setMinHeight(dp(40));
+        exportStartSeekBar.setPadding(dp(8), dp(8), dp(8), dp(8));
         exportStartSeekBar.setEnabled(false);
+        makeSeekBarDraggable(exportStartSeekBar);
         exportStartSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (videoDurationMs <= 0) return;
@@ -221,7 +227,10 @@ public final class MainActivity extends Activity {
         root.addView(exportEndLabel, matchWrap());
         exportEndSeekBar = new SeekBar(this);
         exportEndSeekBar.setMax(1000);
+        exportEndSeekBar.setMinHeight(dp(40));
+        exportEndSeekBar.setPadding(dp(8), dp(8), dp(8), dp(8));
         exportEndSeekBar.setEnabled(false);
+        makeSeekBarDraggable(exportEndSeekBar);
         exportEndSeekBar.setProgress(1000);
         exportEndSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -402,11 +411,20 @@ public final class MainActivity extends Activity {
             try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
             catch (SecurityException ignored) { }
             targetVideoUri = uri;
+            videoDurationMs = 0L;
+            selectedExportStartMs = 0L;
+            selectedExportEndMs = 0L;
+            exportStartSeekBar.setProgress(0);
+            exportEndSeekBar.setProgress(1000);
+            exportStartSeekBar.setEnabled(false);
+            exportEndSeekBar.setEnabled(false);
+            updateVideoRangeLabels();
             if (videoPreview != null) {
                 videoPreview.setVideoURI(uri);
                 videoPreview.seekTo(0);
             }
-            setStatus("Target MP4 selected. Preview it, choose a start and end, then analyze that section.");
+            setStatus("Video selected. Reading its duration so you can drag the start and end markers…");
+            loadSelectedVideoDuration(uri);
             updateControls();
             return;
         }
@@ -514,6 +532,58 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void makeSeekBarDraggable(SeekBar seekBar) {
+        seekBar.setOnTouchListener((view, event) -> {
+            ViewParent parent = view.getParent();
+            if (event.getAction() == MotionEvent.ACTION_DOWN
+                    || event.getAction() == MotionEvent.ACTION_MOVE) {
+                if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+            } else if (event.getAction() == MotionEvent.ACTION_UP
+                    || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
+            }
+            return false;
+        });
+    }
+
+    private void loadSelectedVideoDuration(Uri uri) {
+        modelExecutor.execute(() -> {
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            long duration = 0L;
+            String failure = null;
+            try {
+                retriever.setDataSource(getApplicationContext(), uri);
+                String value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                if (value != null) duration = Long.parseLong(value);
+                if (duration <= 0L) failure = "Android could not read this video's duration.";
+            } catch (Exception error) {
+                failure = "Could not read video duration: " + describeError(error);
+            } finally {
+                try { retriever.release(); } catch (Exception ignored) { }
+            }
+            final long foundDuration = duration;
+            final String errorMessage = failure;
+            runOnUiThread(() -> {
+                if (targetVideoUri == null || !targetVideoUri.equals(uri)) return;
+                if (foundDuration <= 0L) {
+                    setStatus(errorMessage == null ? "Could not read video duration." : errorMessage);
+                    appendLog(errorMessage == null ? "Video duration unavailable." : errorMessage);
+                    return;
+                }
+                videoDurationMs = foundDuration;
+                selectedExportStartMs = 0L;
+                selectedExportEndMs = foundDuration;
+                exportStartSeekBar.setProgress(0);
+                exportEndSeekBar.setProgress(1000);
+                exportStartSeekBar.setEnabled(true);
+                exportEndSeekBar.setEnabled(true);
+                updateVideoRangeLabels();
+                setStatus("Video ready (" + formatDuration(foundDuration)
+                        + "). Drag the Start and End sliders to choose the section, then analyze.");
+            });
+        });
+    }
+
     private void analyzeSelectedVideo() {
         if (!consent.isChecked() || targetVideoUri == null || sourceUri == null) {
             setStatus("Select a source image and target MP4 first.");
@@ -548,13 +618,15 @@ public final class MainActivity extends Activity {
                     targetBitmap = result.firstFrame;
                     targetFaces = result.firstFrameFaces;
                     videoDurationMs = result.durationMs;
-                    selectedExportEndMs = Math.max(selectedExportStartMs + Math.min(2000L, videoDurationMs - selectedExportStartMs),
-                            Math.min(videoDurationMs, 2000L));
-                    selectedExportEndMs = Math.min(videoDurationMs, selectedExportEndMs);
-                    exportStartSeekBar.setEnabled(videoDurationMs > 2000L);
-                    exportEndSeekBar.setEnabled(videoDurationMs > 2000L);
-                    exportStartSeekBar.setProgress((int) Math.round(selectedExportStartMs * 1000.0 / videoDurationMs));
-                    exportEndSeekBar.setProgress((int) Math.round(selectedExportEndMs * 1000.0 / videoDurationMs));
+                    selectedExportStartMs = Math.min(selectedExportStartMs, Math.max(0L, videoDurationMs - 200L));
+                    selectedExportEndMs = Math.min(videoDurationMs,
+                            Math.max(selectedExportStartMs + 200L, selectedExportEndMs));
+                    exportStartSeekBar.setEnabled(videoDurationMs > 0L);
+                    exportEndSeekBar.setEnabled(videoDurationMs > 0L);
+                    if (videoDurationMs > 0L) {
+                        exportStartSeekBar.setProgress((int) Math.round(selectedExportStartMs * 1000.0 / videoDurationMs));
+                        exportEndSeekBar.setProgress((int) Math.round(selectedExportEndMs * 1000.0 / videoDurationMs));
+                    }
                     updateVideoRangeLabels();
                     selectedSourceFace = -1;
                     selectedTargetFace = -1;
