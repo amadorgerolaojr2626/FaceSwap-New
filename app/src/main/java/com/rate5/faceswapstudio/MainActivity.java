@@ -105,8 +105,7 @@ public final class MainActivity extends Activity {
         root.addView(title, matchWrap());
 
         TextView intro = new TextView(this);
-        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing
-Model weights have separate licenses; INSwapper is marked non-commercial.");
+        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing\nModel weights have separate licenses; INSwapper is marked non-commercial.");
         intro.setTextSize(14);
         intro.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams introParams = matchWrap();
