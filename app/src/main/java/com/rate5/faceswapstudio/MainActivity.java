@@ -487,9 +487,31 @@ public final class MainActivity extends Activity {
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("video/mp4");
+        // Use the broad video MIME type: some Android document providers do not
+        // advertise MP4 files under the exact video/mp4 filter.
+        intent.setType("video/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "video/mp4", "video/3gpp", "video/webm", "video/quicktime"
+        });
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        startActivityForResult(intent, REQUEST_TARGET_VIDEO);
+        try {
+            setStatus("Opening Android video picker…");
+            startActivityForResult(intent, REQUEST_TARGET_VIDEO);
+        } catch (android.content.ActivityNotFoundException | SecurityException pickerError) {
+            appendLog("Document video picker unavailable: " + pickerError.getClass().getSimpleName());
+            try {
+                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.setType("video/*");
+                fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivityForResult(fallback, REQUEST_TARGET_VIDEO);
+                setStatus("Opening alternate Android video picker…");
+            } catch (Exception fallbackError) {
+                setStatus("Could not open a video picker: " + fallbackError.getClass().getSimpleName()
+                        + ". Try updating Files by Google or your phone's file manager.");
+                appendLog("Fallback video picker failed: " + fallbackError.getMessage());
+            }
+        }
     }
 
     private void analyzeSelectedVideo() {
