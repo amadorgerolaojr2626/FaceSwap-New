@@ -281,22 +281,13 @@ public final class MainActivity extends Activity {
         videoPanel.setVisibility(View.GONE);
         addCollapsibleSection(root, "Video swap workspace", "Choose a video, preview it, set the section, analyze, swap a frame, and export.", videoPanel);
         LinearLayout modelPanel = verticalPanel();
-        Button installAllModelsButton = new Button(this);
-        installAllModelsButton.setText("Install All 3 Models (select together)");
-        installAllModelsButton.setOnClickListener(view -> chooseAllModels());
-        modelPanel.addView(installAllModelsButton, matchWrap());
         Button installModelFolderButton = new Button(this);
-        installModelFolderButton.setText("Select Model Folder (install all found models)");
+        installModelFolderButton.setText("Choose Model Folder");
+        installModelFolderButton.setAllCaps(false);
         installModelFolderButton.setOnClickListener(view -> chooseModelFolder());
         modelPanel.addView(installModelFolderButton, matchWrap());
-        TextView batchHint = label("Choose the folder containing your model files. The app scans it, identifies supported models by filename, then validates and installs them locally. You can also select multiple files together.");
+        TextView batchHint = label("Choose the folder containing your model files. FaceSwap Studio scans the folder and its subfolders, identifies every supported model, validates each file, and installs the models it recognizes. You only need this one button.");
         modelPanel.addView(batchHint, matchWrap());
-        addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
-        addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
-        addModelButton(root, "Install INSwapper 128 FP16", REQUEST_INSWAPPER_MODEL);
-        addModelButton(root, "Install MediaPipe Face Mesh (478 points) — primary image scanner", REQUEST_MEDIAPIPE_MODEL);
-        modelPanel.addView(label("Select the official face_landmarker.task file. MediaPipe guides five-point INSwapper alignment and the dense face-oval mask. The 2DFAN4 68-point model remains an image-only fallback during testing."), matchWrap());
-        addModelButton(root, "Install optional 2DFAN4 68-point fallback", REQUEST_2DFAN4_MODEL);
 
         modelPanel.setVisibility(View.GONE);
         addCollapsibleSection(root, "Model manager", "Install or update the local AI models used by the app.", modelPanel);
