@@ -165,27 +165,28 @@ public final class MainActivity extends Activity {
         chooseTargetButton.setText("Choose target image");
         chooseTargetButton.setOnClickListener(view -> chooseImage(REQUEST_TARGET_IMAGE));
         root.addView(chooseTargetButton, matchWrap());
+        LinearLayout videoPanel = verticalPanel();
         chooseTargetVideoButton = new Button(this);
         chooseTargetVideoButton.setText("Choose target MP4 video");
         chooseTargetVideoButton.setOnClickListener(view -> chooseTargetVideo());
-        root.addView(chooseTargetVideoButton, matchWrap());
+        videoPanel.addView(chooseTargetVideoButton, matchWrap());
         TextView videoSettingsTitle = sectionTitle("Video Swap Settings");
-        root.addView(videoSettingsTitle);
+        videoPanel.addView(videoSettingsTitle);
         TextView videoSettings = label("Mirrors the approved Image Swap configuration: MediaPipe 478 landmarks, ArcFace + INSwapper, swap strength 0.50, 12 px feather, target-aware skin-color matching, and the same face-mask compositing and restrained detail sharpening. Video-only tracking stabilizes the selected face between frames.");
-        root.addView(videoSettings, matchWrap());
+        videoPanel.addView(videoSettings, matchWrap());
         TextView previewTitle = sectionTitle("Video preview");
-        root.addView(previewTitle);
+        videoPanel.addView(previewTitle);
         videoPreview = new VideoView(this);
         int previewHeight = (int) (220 * getResources().getDisplayMetrics().density);
-        root.addView(videoPreview, new LinearLayout.LayoutParams(
+        videoPanel.addView(videoPreview, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, previewHeight));
         MediaController videoController = new MediaController(this);
         videoPreview.setMediaController(videoController);
         videoController.setAnchorView(videoPreview);
         TextView durationTitle = sectionTitle("Choose the section to swap");
-        root.addView(durationTitle);
+        videoPanel.addView(durationTitle);
         exportStartLabel = label("Start: 0s");
-        root.addView(exportStartLabel, matchWrap());
+        videoPanel.addView(exportStartLabel, matchWrap());
         exportStartSeekBar = new SeekBar(this);
         exportStartSeekBar.setMax(1000);
         exportStartSeekBar.setMinHeight(dp(40));
@@ -222,9 +223,9 @@ public final class MainActivity extends Activity {
                 }
             }
         });
-        root.addView(exportStartSeekBar, matchWrap());
+        videoPanel.addView(exportStartSeekBar, matchWrap());
         exportEndLabel = label("End: 2s");
-        root.addView(exportEndLabel, matchWrap());
+        videoPanel.addView(exportEndLabel, matchWrap());
         exportEndSeekBar = new SeekBar(this);
         exportEndSeekBar.setMax(1000);
         exportEndSeekBar.setMinHeight(dp(40));
@@ -249,51 +250,56 @@ public final class MainActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        root.addView(exportEndSeekBar, matchWrap());
+        videoPanel.addView(exportEndSeekBar, matchWrap());
         exportDurationLabel = label("Selected duration: 2 seconds");
-        root.addView(exportDurationLabel, matchWrap());
+        videoPanel.addView(exportDurationLabel, matchWrap());
         TextView fpsTitle = sectionTitle("Export frame rate");
-        root.addView(fpsTitle);
+        videoPanel.addView(fpsTitle);
         exportFpsSpinner = new Spinner(this);
         ArrayAdapter<String> fpsAdapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, new String[]{"5 FPS — quick test", "24 FPS — final"});
         fpsAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         exportFpsSpinner.setAdapter(fpsAdapter);
         exportFpsSpinner.setSelection(0);
-        root.addView(exportFpsSpinner, matchWrap());
+        videoPanel.addView(exportFpsSpinner, matchWrap());
         analyzeVideoButton = new Button(this);
         analyzeVideoButton.setText("Analyze video (720p, 5 fps sampling)");
         analyzeVideoButton.setEnabled(false);
         analyzeVideoButton.setOnClickListener(view -> analyzeSelectedVideo());
-        root.addView(analyzeVideoButton, matchWrap());
+        videoPanel.addView(analyzeVideoButton, matchWrap());
         processVideoFrameButton = new Button(this);
         processVideoFrameButton.setText("Swap selected first video frame");
         processVideoFrameButton.setEnabled(false);
         processVideoFrameButton.setOnClickListener(view -> processSelectedVideoFrame());
-        root.addView(processVideoFrameButton, matchWrap());
+        videoPanel.addView(processVideoFrameButton, matchWrap());
         exportVideoButton = new Button(this);
         exportVideoButton.setText("Export selected video duration (5 or 24 FPS)");
         exportVideoButton.setEnabled(false);
         exportVideoButton.setOnClickListener(view -> exportSelectedVideo());
-        root.addView(exportVideoButton, matchWrap());
+        videoPanel.addView(exportVideoButton, matchWrap());
 
-        root.addView(sectionTitle("3. Install FaceFusion models"));
+        videoPanel.setVisibility(View.GONE);
+        addCollapsibleSection(root, "Video swap workspace", "Choose a video, preview it, set the section, analyze, swap a frame, and export.", videoPanel);
+        LinearLayout modelPanel = verticalPanel();
         Button installAllModelsButton = new Button(this);
         installAllModelsButton.setText("Install All 3 Models (select together)");
         installAllModelsButton.setOnClickListener(view -> chooseAllModels());
-        root.addView(installAllModelsButton, matchWrap());
+        modelPanel.addView(installAllModelsButton, matchWrap());
         Button installModelFolderButton = new Button(this);
         installModelFolderButton.setText("Select Model Folder (install all found models)");
         installModelFolderButton.setOnClickListener(view -> chooseModelFolder());
-        root.addView(installModelFolderButton, matchWrap());
+        modelPanel.addView(installModelFolderButton, matchWrap());
         TextView batchHint = label("Choose the folder containing your model files. The app scans it, identifies supported models by filename, then validates and installs them locally. You can also select multiple files together.");
-        root.addView(batchHint, matchWrap());
+        modelPanel.addView(batchHint, matchWrap());
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
         addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
         addModelButton(root, "Install INSwapper 128 FP16", REQUEST_INSWAPPER_MODEL);
         addModelButton(root, "Install MediaPipe Face Mesh (478 points) — primary image scanner", REQUEST_MEDIAPIPE_MODEL);
-        root.addView(label("Select the official face_landmarker.task file. MediaPipe guides five-point INSwapper alignment and the dense face-oval mask. The 2DFAN4 68-point model remains an image-only fallback during testing."), matchWrap());
+        modelPanel.addView(label("Select the official face_landmarker.task file. MediaPipe guides five-point INSwapper alignment and the dense face-oval mask. The 2DFAN4 68-point model remains an image-only fallback during testing."), matchWrap());
         addModelButton(root, "Install optional 2DFAN4 68-point fallback", REQUEST_2DFAN4_MODEL);
+
+        modelPanel.setVisibility(View.GONE);
+        addCollapsibleSection(root, "Model manager", "Install or update the local AI models used by the app.", modelPanel);
 
         root.addView(sectionTitle("4. Face selection and swap"));
         detectButton = new Button(this);
@@ -331,9 +337,9 @@ public final class MainActivity extends Activity {
         statusParams.topMargin = dp(14);
         root.addView(status, statusParams);
 
-        root.addView(sectionTitle("6. Diagnostic logs"));
+        LinearLayout diagnosticsPanel = verticalPanel();
         TextView logHint = label("Recent app events and error details. Logs remain on this screen until it closes.");
-        root.addView(logHint, matchWrap());
+        diagnosticsPanel.addView(logHint, matchWrap());
         logView = label("No diagnostic events yet.");
         logView.setTextIsSelectable(true);
         logView.setTextSize(12);
@@ -341,11 +347,14 @@ public final class MainActivity extends Activity {
         logView.setBackgroundColor(0xffeeeeee);
         LinearLayout.LayoutParams logParams = matchWrap();
         logParams.topMargin = dp(6);
-        root.addView(logView, logParams);
+        diagnosticsPanel.addView(logView, logParams);
         Button copyLogsButton = new Button(this);
         copyLogsButton.setText("Copy diagnostic logs");
         copyLogsButton.setOnClickListener(view -> copyDiagnosticLogs());
-        root.addView(copyLogsButton, matchWrap());
+        diagnosticsPanel.addView(copyLogsButton, matchWrap());
+
+        diagnosticsPanel.setVisibility(View.GONE);
+        addCollapsibleSection(root, "Diagnostics", "View recent app events and copy logs when troubleshooting.", diagnosticsPanel);
 
         TextView privacy = label("Privacy: images are selected through Android's document picker and are processed locally. This app does not request internet access. Use only consensual, non-explicit face swaps. The checkbox is an acknowledgement, not proof of consent.");
         LinearLayout.LayoutParams privacyParams = matchWrap();
@@ -1533,6 +1542,38 @@ public final class MainActivity extends Activity {
                     && sourceBitmap != null && targetBitmap != null);
         }
         if (saveButton != null) saveButton.setEnabled(resultBitmap != null);
+    }
+
+    private LinearLayout verticalPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(10), dp(6), dp(10), dp(10));
+        panel.setBackgroundColor(0xfff4f6f8);
+        return panel;
+    }
+
+    private void addCollapsibleSection(LinearLayout root, String heading, String subtitle,
+                                       LinearLayout content) {
+        LinearLayout section = new LinearLayout(this);
+        section.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams sectionParams = matchWrap();
+        sectionParams.topMargin = dp(10);
+        root.addView(section, sectionParams);
+        Button toggle = new Button(this);
+        toggle.setText("+  " + heading);
+        toggle.setAllCaps(false);
+        toggle.setTextSize(16);
+        toggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        section.addView(toggle, matchWrap());
+        TextView hint = label(subtitle);
+        hint.setPadding(dp(12), 0, dp(12), dp(6));
+        section.addView(hint, matchWrap());
+        section.addView(content, matchWrap());
+        toggle.setOnClickListener(view -> {
+            boolean show = content.getVisibility() != View.VISIBLE;
+            content.setVisibility(show ? View.VISIBLE : View.GONE);
+            toggle.setText((show ? "−  " : "+  ") + heading);
+        });
     }
 
     private TextView sectionTitle(String text) {
