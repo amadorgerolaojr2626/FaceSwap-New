@@ -14,24 +14,23 @@ import java.nio.ByteBuffer;
 import java.util.List;
 
 /**
- * Small proof-of-concept MP4 exporter. It samples the first two seconds at
- * 5 fps, applies the selected-face pipeline, and encodes silent H.264 output.
- * Original audio is intentionally not copied in this first export stage.
+ * Local selected-segment MP4 exporter. It applies the approved face-swap
+ * pipeline at a user-selected 5 or 24 FPS and encodes H.264 video.
+ * Audio muxing and background-service execution are separate follow-up work.
  */
 public final class VideoMp4Exporter {
-    private static final long MAX_DURATION_US = 2_000_000L;
-    private static final long FRAME_INTERVAL_US = 200_000L;
+    private static final long MIN_DURATION_US = 200_000L;
     private static final int MAX_EDGE = 720;
     private static final String MIME = "video/avc";
 
     private VideoMp4Exporter() { }
 
-    public static int exportTwoSecondSilentTest(
+    public static int exportSelectedSegment(
             Context context, Uri inputUri, File outputFile,
             File detectorModel, File arcFaceModel, File swapperModel, File landmarkModel, File meshModel,
             Bitmap sourceImage, ScrfdOutputDecoder.Detection sourceFace,
             Bitmap firstFrame, ScrfdOutputDecoder.Detection selectedTargetFace,
-            float weight, int featherPixels) throws Exception {
+            float weight, int featherPixels, long startMs, long endMs, int fps) throws Exception {
         if (context == null || inputUri == null || outputFile == null
                 || sourceImage == null || sourceFace == null || firstFrame == null
                 || selectedTargetFace == null) {
@@ -46,8 +45,15 @@ public final class VideoMp4Exporter {
             String durationValue = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
             long durationMs = durationValue == null ? 0 : Long.parseLong(durationValue);
             if (durationMs <= 0) throw new IllegalArgumentException("Could not read the input video's duration.");
-            long endUs = Math.min(MAX_DURATION_US, durationMs * 1000L);
-            int frameCount = (int) Math.max(1, (endUs + FRAME_INTERVAL_US - 1) / FRAME_INTERVAL_US);
+            if (fps != 5 && fps != 24) throw new IllegalArgumentException("FPS must be 5 or 24.");
+            long startUs = Math.max(0L, startMs * 1000L);
+            long endUs = Math.min(durationMs * 1000L, endMs * 1000L);
+            if (endUs - startUs < MIN_DURATION_US) {
+                throw new IllegalArgumentException("Selected video segment is too short.");
+            }
+            long frameIntervalUs = 1_000_000L / fps;
+            long segmentDurationUs = endUs - startUs;
+            int frameCount = (int) Math.max(1, (segmentDurationUs + frameIntervalUs - 1) / frameIntervalUs);
 
             int width = firstFrame.getWidth() & ~1;
             int height = firstFrame.getHeight() & ~1;
@@ -63,8 +69,8 @@ public final class VideoMp4Exporter {
             MediaFormat format = MediaFormat.createVideoFormat(MIME, width, height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfoCompat.COLOR_FORMAT_YUV420_FLEXIBLE);
-            format.setInteger(MediaFormat.KEY_BIT_RATE, Math.max(700_000, width * height * 5));
-            format.setInteger(MediaFormat.KEY_FRAME_RATE, 5);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, Math.max(1_000_000, width * height * fps / 8));
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
             encoder = MediaCodec.createEncoderByType(MIME);
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
@@ -77,12 +83,13 @@ public final class VideoMp4Exporter {
                     swapperModel, landmarkModel, firstFrame, selectedTargetFace,
                     weight, featherPixels)) {
                 for (int i = 0; i < frameCount; i++) {
-                    long timeUs = Math.min(i * FRAME_INTERVAL_US, Math.max(0, endUs - 1));
+                    long sourceTimeUs = Math.min(startUs + i * frameIntervalUs, Math.max(startUs, endUs - 1));
+                    long outputTimeUs = i * frameIntervalUs;
                     Bitmap decoded;
-                    if (i == 0) {
+                    if (i == 0 && startUs == 0L) {
                         decoded = firstFrame;
                     } else {
-                        decoded = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
+                        decoded = retriever.getFrameAtTime(sourceTimeUs, MediaMetadataRetriever.OPTION_CLOSEST);
                         if (decoded == null) throw new IllegalStateException("Could not decode video frame " + i + ".");
                         Bitmap scaled = scaleTo(decoded, width, height);
                         if (scaled != decoded && !decoded.isRecycled()) decoded.recycle();
@@ -92,7 +99,7 @@ public final class VideoMp4Exporter {
                     try {
                         swapped = processor.process(decoded, sourceImage, sourceFace);
                         Bitmap frameToEncode = swapped == null ? decoded : swapped;
-                        queueBitmap(encoder, frameToEncode, timeUs);
+                        queueBitmap(encoder, frameToEncode, outputTimeUs);
                         encodedFrames++;
                     } finally {
                         if (swapped != null && !swapped.isRecycled()) swapped.recycle();
@@ -102,7 +109,7 @@ public final class VideoMp4Exporter {
                 }
             }
 
-            queueEndOfStream(encoder);
+            queueEndOfStream(encoder, frameCount * frameIntervalUs);
             while (!state.eos) drain(encoder, muxer, true, state);
             if (!state.started) throw new IllegalStateException("H.264 encoder produced no MP4 track.");
             if (state.outputSamples == 0) {
@@ -189,10 +196,10 @@ public final class VideoMp4Exporter {
         }
     }
 
-    private static void queueEndOfStream(MediaCodec codec) throws Exception {
+    private static void queueEndOfStream(MediaCodec codec, long endTimestampUs) throws Exception {
         int index = codec.dequeueInputBuffer(10_000);
         if (index < 0) throw new IllegalStateException("Video encoder did not accept end-of-stream.");
-        codec.queueInputBuffer(index, 0, 0, 2_000_000L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+        codec.queueInputBuffer(index, 0, 0, endTimestampUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
     }
 
     private static void drain(MediaCodec codec, MediaMuxer muxer, boolean wait,
