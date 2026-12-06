@@ -511,6 +511,7 @@ public final class MainActivity extends Activity {
                 int count = com.rate5.faceswapstudio.facefusion.VideoMp4Exporter
                         .exportTwoSecondSilentTest(getApplicationContext(), videoUri, output,
                                 detectorFile, arcFaceFile, swapperFile,
+                                ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.TWODFAN4),
                                 source, sourceFace, firstFrame, targetFace, 0.5f, 12);
                 if (!output.isFile() || output.length() <= 0 || count <= 0) {
                     throw new IllegalStateException("The encoder did not create a playable MP4.");
@@ -739,7 +740,7 @@ public final class MainActivity extends Activity {
                         throw new IllegalStateException("MediaPipe did not return 478 landmarks for both selected faces.");
                     }
                     composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline
-                            .swapSelectedTargetFaceAndComposite(source, sourceFace, sm.pointsXY,
+                            .swapSelectedTargetFaceAndCompositeWithMesh(source, sourceFace, sm.pointsXY,
                                     target, targetFace, tm.pointsXY, arcFace, swapper, emap, 0.5f, 12);
                 } else if (use68) {
                     com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result s68 =
