@@ -26,12 +26,17 @@ public final class VideoMp4Exporter {
 
     private VideoMp4Exporter() { }
 
+    public interface ProgressListener {
+        void onProgress(int completedFrames, int totalFrames);
+        boolean isCancelled();
+    }
+
     public static int exportSelectedSegment(
             Context context, Uri inputUri, File outputFile,
             File detectorModel, File arcFaceModel, File swapperModel, File landmarkModel, File meshModel,
             Bitmap sourceImage, ScrfdOutputDecoder.Detection sourceFace,
             Bitmap firstFrame, ScrfdOutputDecoder.Detection selectedTargetFace,
-            float weight, int featherPixels, long startMs, long endMs, int fps) throws Exception {
+            float weight, int featherPixels, long startMs, long endMs, int fps, ProgressListener progressListener) throws Exception {
         if (context == null || inputUri == null || outputFile == null
                 || sourceImage == null || sourceFace == null || firstFrame == null
                 || selectedTargetFace == null) {
@@ -92,6 +97,9 @@ public final class VideoMp4Exporter {
                     swapperModel, landmarkModel, firstFrame, selectedTargetFace,
                     weight, featherPixels)) {
                 for (int i = 0; i < frameCount; i++) {
+                    if (progressListener != null && progressListener.isCancelled()) {
+                        throw new InterruptedException("Video export cancelled by user.");
+                    }
                     long sourceTimeUs = Math.min(startUs + i * frameIntervalUs, Math.max(startUs, endUs - 1));
                     long outputTimeUs = i * frameIntervalUs;
                     Bitmap decoded;
@@ -110,6 +118,7 @@ public final class VideoMp4Exporter {
                         Bitmap frameToEncode = swapped == null ? decoded : swapped;
                         queueBitmap(encoder, frameToEncode, outputTimeUs);
                         encodedFrames++;
+                        if (progressListener != null) progressListener.onProgress(encodedFrames, frameCount);
                     } finally {
                         if (swapped != null && !swapped.isRecycled()) swapped.recycle();
                         if (decoded != firstFrame && !decoded.isRecycled()) decoded.recycle();
@@ -135,6 +144,10 @@ public final class VideoMp4Exporter {
             }
             try { retriever.release(); } catch (Exception ignored) { }
             if (videoOnlyFile.exists() && videoOnlyFile.length() == 0) videoOnlyFile.delete();
+        }
+        if (progressListener != null && progressListener.isCancelled()) {
+            if (videoOnlyFile.exists()) videoOnlyFile.delete();
+            throw new InterruptedException("Video export cancelled before audio muxing.");
         }
         muxOriginalAudio(context, inputUri, videoOnlyFile, outputFile, selectedStartUs, selectedEndUs);
         if (videoOnlyFile.exists()) videoOnlyFile.delete();
