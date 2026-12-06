@@ -52,6 +52,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_SAVE_VIDEO = 4208;
     private static final int REQUEST_ALL_MODELS = 4209;
     private static final int REQUEST_2DFAN4_MODEL = 4210;
+    private static final int REQUEST_FACEMESH_MODEL = 4211;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
@@ -104,7 +105,7 @@ public final class MainActivity extends Activity {
         root.addView(title, matchWrap());
 
         TextView intro = new TextView(this);
-        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing\\nModel weights have separate licenses; INSwapper is marked non-commercial.");
+        intro.setText("FaceFusion 3.9.2 • INSwapper • On-device processing\nModel weights have separate licenses; INSwapper is marked non-commercial.");
         intro.setTextSize(14);
         intro.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams introParams = matchWrap();
@@ -168,8 +169,9 @@ public final class MainActivity extends Activity {
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
         addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
         addModelButton(root, "Install INSwapper 128 FP16", REQUEST_INSWAPPER_MODEL);
-        addModelButton(root, "Install optional 2DFAN4 68-point landmark model", REQUEST_2DFAN4_MODEL);
-        root.addView(label("Optional model for detailed jaw, cheek, eye, nose, and mouth landmarks. It will be validated first; it will not change the working swap mask until tested."), matchWrap());
+        addModelButton(root, "Install MediaPipe Face Mesh (468/478 points)", REQUEST_FACEMESH_MODEL);
+        addModelButton(root, "Install optional 2DFAN4 68-point fallback", REQUEST_2DFAN4_MODEL);
+        root.addView(label("Primary 468-point facial landmark scanner for still-image swaps. When installed, it guides face alignment and the detailed face mask; 2DFAN4 remains available as a fallback."), matchWrap());
 
         root.addView(sectionTitle("4. Face selection and swap"));
         detectButton = new Button(this);
@@ -254,7 +256,7 @@ public final class MainActivity extends Activity {
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
-                    || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL) {
+                    || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL || requestCode == REQUEST_FACEMESH_MODEL) {
                 appendLog("Model picker cancelled or returned no file (request " + requestCode + ").");
             }
             return;
@@ -278,7 +280,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (requestCode == REQUEST_SCRFD_MODEL || requestCode == REQUEST_ARCFACE_MODEL
-                || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL) {
+                || requestCode == REQUEST_INSWAPPER_MODEL || requestCode == REQUEST_2DFAN4_MODEL || requestCode == REQUEST_FACEMESH_MODEL) {
             installModel(uri, requestCode);
             return;
         }
@@ -506,7 +508,7 @@ public final class MainActivity extends Activity {
             try {
                 int count = com.rate5.faceswapstudio.facefusion.VideoMp4Exporter
                         .exportTwoSecondSilentTest(getApplicationContext(), videoUri, output,
-                                detectorFile, arcFaceFile, swapperFile,
+                                detectorFile, arcFaceFile, swapperFile, landmarkFile,
                                 source, sourceFace, firstFrame, targetFace, 0.5f, 12);
                 if (!output.isFile() || output.length() <= 0 || count <= 0) {
                     throw new IllegalStateException("The encoder did not create a playable MP4.");
@@ -703,22 +705,35 @@ public final class MainActivity extends Activity {
         final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
         final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
         swapButton.setEnabled(false);
+        java.io.File meshFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER);
         java.io.File landmarkFile = ModelAssetStore.getInstalledFile(getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
-        final boolean use68 = landmarkFile.isFile();
-        setStatus(use68 ? "Running 2DFAN4 68-point landmarks, then FaceFusion swap locally…" : "2DFAN4 is not installed; using the existing five-point fallback…");
+        final boolean useMesh = meshFile.isFile();
+        final boolean use68 = !useMesh && landmarkFile.isFile();
+        setStatus(useMesh ? "Running MediaPipe dense face mesh, then FaceFusion still-image swap…" :
+                (use68 ? "MediaPipe model not installed; using 2DFAN4 68-point fallback…" : "Dense landmark models not installed; using SCRFD five-point alignment…"));
         modelExecutor.execute(() -> {
             try (com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner arcFace =
                          new com.rate5.faceswapstudio.facefusion.ArcFaceOnnxRunner(arcFaceFile.getAbsolutePath());
                  com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner swapper =
                          new com.rate5.faceswapstudio.facefusion.InSwapperOnnxRunner(swapperFile.getAbsolutePath());
+                 com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker mesh = useMesh
+                         ? new com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker(getApplicationContext(), meshFile) : null;
                  com.rate5.faceswapstudio.facefusion.TwoDfan4OnnxRunner landmarker = use68
                          ? new com.rate5.faceswapstudio.facefusion.TwoDfan4OnnxRunner(landmarkFile.getAbsolutePath()) : null) {
                 float[] emap = com.rate5.faceswapstudio.facefusion.OnnxLastFloatInitializerReader.extractInSwapperEmap(swapperFile);
                 Bitmap composed;
-                if (use68) {
+                if (useMesh) {
+                    com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result sm = mesh.detect(source, sourceFace);
+                    com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.Result tm = mesh.detect(target, targetFace);
+                    float[] sourceMesh68 = com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.toFaceFusion68(sm.pointsXYZ);
+                    float[] targetMesh68 = com.rate5.faceswapstudio.facefusion.MediaPipeFaceMeshLandmarker.toFaceFusion68(tm.pointsXYZ);
+                    composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                            source, sourceFace, sourceMesh68, target, targetFace, targetMesh68,
+                            arcFace, swapper, emap, 0.5f, 12);
+                } else if (use68) {
                     com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result s68 = com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.detect(source, sourceFace, landmarker);
                     com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result t68 = com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.detect(target, targetFace, landmarker);
-                    if (s68.confidence < 0.35f || t68.confidence < 0.35f) throw new IllegalStateException("2DFAN4 landmark confidence is too low; check face visibility/angle or remove the optional model to use five-point fallback.");
+                    if (s68.confidence < 0.35f || t68.confidence < 0.35f) throw new IllegalStateException("2DFAN4 landmark confidence is too low; check face visibility/angle.");
                     composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
                             source, sourceFace, s68.pointsXY, target, targetFace, t68.pointsXY, arcFace, swapper, emap, 0.5f, 12);
                 } else {
@@ -729,11 +744,9 @@ public final class MainActivity extends Activity {
                     resultBitmap = composed;
                     resultPreview.setImageBitmap(composed);
                     saveButton.setEnabled(true);
-                    if (use68) {
-                        setStatus("68-point assisted still-image swap finished. Review alignment and mask before saving.");
-                    } else {
-                        setStatus("Still-image swap finished with five-point fallback. Review before saving.");
-                    }
+                    setStatus(useMesh ? "MediaPipe dense-landmark assisted still-image swap finished. Review the result before saving." :
+                            (use68 ? "68-point assisted still-image swap finished. Review alignment and mask before saving." :
+                                    "Still-image swap finished with SCRFD five-point fallback. Review before saving."));
                     updateControls();
                 });
             } catch (Exception error) {
@@ -817,6 +830,8 @@ public final class MainActivity extends Activity {
                 asset = ModelAssetStore.Asset.ARCFACE;
             } else if (name.contains("reswapper") || name.contains("inswapper")) {
                 asset = ModelAssetStore.Asset.INSWAPPER;
+            } else if (name.contains("face_landmarker") || name.contains("facemesh") || name.contains("mediapipe")) {
+                asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;
             } else if (name.contains("2dfan4")) {
                 asset = ModelAssetStore.Asset.TWODFAN4;
             }
@@ -894,6 +909,7 @@ public final class MainActivity extends Activity {
             case ARCFACE: return REQUEST_ARCFACE_MODEL;
             case INSWAPPER: return REQUEST_INSWAPPER_MODEL;
             case TWODFAN4: return REQUEST_2DFAN4_MODEL;
+            case MEDIAPIPE_FACE_LANDMARKER: return REQUEST_FACEMESH_MODEL;
             default: return -1;
         }
     }
@@ -916,8 +932,10 @@ public final class MainActivity extends Activity {
             asset = ModelAssetStore.Asset.ARCFACE;
         } else if (requestCode == REQUEST_INSWAPPER_MODEL) {
             asset = ModelAssetStore.Asset.INSWAPPER;
-        } else {
+        } else if (requestCode == REQUEST_2DFAN4_MODEL) {
             asset = ModelAssetStore.Asset.TWODFAN4;
+        } else {
+            asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;
         }
         final String selectedName = getDisplayName(uri);
         TextView modelLabel = modelLabels.get(requestCode);
