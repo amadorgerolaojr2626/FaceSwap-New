@@ -431,21 +431,26 @@ public final class MainActivity extends Activity {
                 getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
         java.io.File swapperFile = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        java.io.File landmarkFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
         if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile()) {
             setStatus("Install all three FaceFusion models before processing a video frame.");
             return;
         }
+        final java.io.File landmarkModel = landmarkFile.isFile() ? landmarkFile : null;
         final Bitmap source = sourceBitmap;
         final Bitmap firstFrame = targetBitmap;
         final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
         final ScrfdOutputDecoder.Detection targetFace = targetFaces.get(selectedTargetFace);
         processVideoFrameButton.setEnabled(false);
-        setStatus("Running SCRFD + ArcFace + INSwapper on the selected video frame locally…");
+        setStatus(landmarkModel != null
+                ? "Running 68-point full-face tracking + INSwapper on the selected video frame locally…"
+                : "Running INSwapper with five-point alignment on the selected video frame locally…");
         modelExecutor.execute(() -> {
             Bitmap swapped = null;
             try (com.rate5.faceswapstudio.facefusion.VideoFrameSwapProcessor processor =
                     new com.rate5.faceswapstudio.facefusion.VideoFrameSwapProcessor(
-                            detectorFile, arcFaceFile, swapperFile, swapperFile,
+                            detectorFile, arcFaceFile, swapperFile, swapperFile, landmarkModel,
                             firstFrame, targetFace, 0.5f, 12)) {
                 swapped = processor.process(firstFrame, source, sourceFace);
                 if (swapped == null) {
@@ -456,8 +461,12 @@ public final class MainActivity extends Activity {
                     resultBitmap = finalSwapped;
                     resultPreview.setImageBitmap(finalSwapped);
                     saveButton.setEnabled(true);
-                    setStatus("Video-frame swap test succeeded. This is a still-frame preview only; MP4 encoding and audio preservation are not implemented yet.");
-                    appendLog("Video frame inference and FaceFusion compositing succeeded; no MP4 was exported.");
+                    setStatus(landmarkModel != null
+                            ? "68-point full-face video-frame swap preview succeeded. This is still a preview, not an exported video."
+                            : "Five-point video-frame swap preview succeeded. This is still a preview, not an exported video.");
+                    appendLog((landmarkModel != null
+                            ? "2DFAN4 68-point full-face "
+                            : "Five-point fallback ") + "video-frame inference and compositing succeeded; no MP4 was exported.");
                     updateControls();
                 });
             } catch (Exception error) {
@@ -483,10 +492,13 @@ public final class MainActivity extends Activity {
                 getApplicationContext(), ModelAssetStore.Asset.ARCFACE);
         java.io.File swapperFile = ModelAssetStore.getInstalledFile(
                 getApplicationContext(), ModelAssetStore.Asset.INSWAPPER);
+        java.io.File landmarkFile = ModelAssetStore.getInstalledFile(
+                getApplicationContext(), ModelAssetStore.Asset.TWODFAN4);
         if (!detectorFile.isFile() || !arcFaceFile.isFile() || !swapperFile.isFile()) {
             setStatus("Install all three FaceFusion models before exporting.");
             return;
         }
+        final java.io.File landmarkModel = landmarkFile.isFile() ? landmarkFile : null;
         final Bitmap source = sourceBitmap;
         final Bitmap firstFrame = targetBitmap;
         final ScrfdOutputDecoder.Detection sourceFace = sourceFaces.get(selectedSourceFace);
@@ -500,7 +512,7 @@ public final class MainActivity extends Activity {
             try {
                 int count = com.rate5.faceswapstudio.facefusion.VideoMp4Exporter
                         .exportTwoSecondSilentTest(getApplicationContext(), videoUri, output,
-                                detectorFile, arcFaceFile, swapperFile,
+                                detectorFile, arcFaceFile, swapperFile, landmarkModel,
                                 source, sourceFace, firstFrame, targetFace, 0.5f, 12);
                 if (!output.isFile() || output.length() <= 0 || count <= 0) {
                     throw new IllegalStateException("The encoder did not create a playable MP4.");
