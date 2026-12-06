@@ -104,11 +104,29 @@ public final class ArcFaceOnnxRunner implements AutoCloseable {
             throw new IllegalArgumentException("Tensor '" + name + "' must use FLOAT data.");
         }
         long[] actual = info.getShape();
-        if (!java.util.Arrays.equals(actual, expectedShape)) {
+        if (!isCompatibleShape(actual, expectedShape)) {
             throw new IllegalArgumentException("Tensor '" + name + "' has shape "
                     + java.util.Arrays.toString(actual) + "; expected "
-                    + java.util.Arrays.toString(expectedShape) + ".");
+                    + java.util.Arrays.toString(expectedShape)
+                    + " (a dynamic batch dimension of -1 is also supported).");
         }
+    }
+
+    /**
+     * ONNX models commonly declare the batch dimension as dynamic (-1).
+     * The app still submits exactly one face with a concrete [1,3,112,112]
+     * tensor; only the model metadata is allowed to use -1 for batch.
+     */
+    static boolean isCompatibleShape(long[] actual, long[] expected) {
+        if (actual == null || expected == null || actual.length != expected.length) {
+            return false;
+        }
+        for (int i = 0; i < expected.length; i++) {
+            if (actual[i] == expected[i]) continue;
+            if (i == 0 && actual[i] == -1 && expected[i] == 1) continue;
+            return false;
+        }
+        return true;
     }
 
     @Override
