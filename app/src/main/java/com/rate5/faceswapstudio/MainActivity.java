@@ -29,6 +29,8 @@ import android.widget.TextView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.ArrayAdapter;
+import android.widget.VideoView;
+import android.widget.MediaController;
 
 import com.rate5.faceswapstudio.facefusion.ModelAssetStore;
 import com.rate5.faceswapstudio.facefusion.ScrfdFaceDetector;
@@ -87,6 +89,13 @@ public final class MainActivity extends Activity {
     private Button exportVideoButton;
     private SeekBar exportDurationSeekBar;
     private TextView exportDurationLabel;
+    private SeekBar exportStartSeekBar;
+    private SeekBar exportEndSeekBar;
+    private TextView exportStartLabel;
+    private TextView exportEndLabel;
+    private VideoView videoPreview;
+    private long selectedExportStartMs;
+    private long selectedExportEndMs;
     private Spinner exportFpsSpinner;
     private long videoDurationMs;
     private long selectedExportDurationMs = 2000L;
@@ -161,26 +170,66 @@ public final class MainActivity extends Activity {
         root.addView(videoSettingsTitle);
         TextView videoSettings = label("Mirrors the approved Image Swap configuration: MediaPipe 478 landmarks, ArcFace + INSwapper, swap strength 0.50, 12 px feather, target-aware skin-color matching, and the same face-mask compositing and restrained detail sharpening. Video-only tracking stabilizes the selected face between frames.");
         root.addView(videoSettings, matchWrap());
-        TextView durationTitle = sectionTitle("Select swap duration");
+        TextView previewTitle = sectionTitle("Video preview");
+        root.addView(previewTitle);
+        videoPreview = new VideoView(this);
+        int previewHeight = (int) (220 * getResources().getDisplayMetrics().density);
+        root.addView(videoPreview, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, previewHeight));
+        MediaController videoController = new MediaController(this);
+        videoPreview.setMediaController(videoController);
+        videoController.setAnchorView(videoPreview);
+        TextView durationTitle = sectionTitle("Choose the section to swap");
         root.addView(durationTitle);
+        exportStartLabel = label("Start: 0s");
+        root.addView(exportStartLabel, matchWrap());
+        exportStartSeekBar = new SeekBar(this);
+        exportStartSeekBar.setMax(1000);
+        exportStartSeekBar.setEnabled(false);
+        exportStartSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (videoDurationMs <= 0) return;
+                selectedExportStartMs = Math.round(videoDurationMs * progress / 1000.0);
+                if (selectedExportEndMs - selectedExportStartMs < 2000L) {
+                    selectedExportEndMs = Math.min(videoDurationMs, selectedExportStartMs + 2000L);
+                    if (selectedExportEndMs - selectedExportStartMs < 2000L) {
+                        selectedExportStartMs = Math.max(0L, selectedExportEndMs - 2000L);
+                    }
+                    if (exportEndSeekBar != null) exportEndSeekBar.setProgress(
+                            (int) Math.round(selectedExportEndMs * 1000.0 / videoDurationMs));
+                }
+                updateVideoRangeLabels();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        root.addView(exportStartSeekBar, matchWrap());
+        exportEndLabel = label("End: 2s");
+        root.addView(exportEndLabel, matchWrap());
+        exportEndSeekBar = new SeekBar(this);
+        exportEndSeekBar.setMax(1000);
+        exportEndSeekBar.setEnabled(false);
+        exportEndSeekBar.setProgress(1000);
+        exportEndSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (videoDurationMs <= 0) return;
+                selectedExportEndMs = Math.round(videoDurationMs * progress / 1000.0);
+                if (selectedExportEndMs - selectedExportStartMs < 2000L) {
+                    selectedExportEndMs = Math.min(videoDurationMs, selectedExportStartMs + 2000L);
+                    if (selectedExportEndMs - selectedExportStartMs < 2000L) {
+                        selectedExportStartMs = Math.max(0L, selectedExportEndMs - 2000L);
+                        if (exportStartSeekBar != null) exportStartSeekBar.setProgress(
+                                (int) Math.round(selectedExportStartMs * 1000.0 / videoDurationMs));
+                    }
+                }
+                updateVideoRangeLabels();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        root.addView(exportEndSeekBar, matchWrap());
         exportDurationLabel = label("Selected duration: 2 seconds");
         root.addView(exportDurationLabel, matchWrap());
-        exportDurationSeekBar = new SeekBar(this);
-        exportDurationSeekBar.setMax(1000);
-        exportDurationSeekBar.setProgress(0);
-        exportDurationSeekBar.setEnabled(false);
-        exportDurationSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (videoDurationMs <= 0) return;
-                long minMs = Math.min(2000L, videoDurationMs);
-                selectedExportDurationMs = minMs + Math.round((videoDurationMs - minMs) * (progress / 1000.0));
-                exportDurationLabel.setText("Selected duration: " + formatDuration(selectedExportDurationMs)
-                        + " (from the beginning of the video)");
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
-        });
-        root.addView(exportDurationSeekBar, matchWrap());
         TextView fpsTitle = sectionTitle("Export frame rate");
         root.addView(fpsTitle);
         exportFpsSpinner = new Spinner(this);
@@ -340,7 +389,11 @@ public final class MainActivity extends Activity {
             try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
             catch (SecurityException ignored) { }
             targetVideoUri = uri;
-            setStatus("Target MP4 selected. Choose your source image, then analyze the first 2 seconds.");
+            if (videoPreview != null) {
+                videoPreview.setVideoURI(uri);
+                videoPreview.seekTo(0);
+            }
+            setStatus("Target MP4 selected. Preview it, choose a start and end, then analyze that section.");
             updateControls();
             return;
         }
@@ -438,7 +491,9 @@ public final class MainActivity extends Activity {
             return;
         }
         analyzeVideoButton.setEnabled(false);
-        setStatus("Sampling the first 2 seconds of MP4 and tracking faces locally…");
+        final long analysisStartMs = selectedExportStartMs;
+        setStatus("Sampling 2 seconds from " + formatDuration(analysisStartMs)
+                + " and tracking faces locally…");
         modelExecutor.execute(() -> {
             Bitmap source = null;
             try (ScrfdFaceDetector detector = new ScrfdFaceDetector(
@@ -450,7 +505,7 @@ public final class MainActivity extends Activity {
                 }
                 com.rate5.faceswapstudio.facefusion.VideoFrameAnalyzer.Result result =
                         com.rate5.faceswapstudio.facefusion.VideoFrameAnalyzer.analyze(
-                                getApplicationContext(), targetVideoUri, detector);
+                                getApplicationContext(), targetVideoUri, detector, analysisStartMs);
                 Bitmap finalSource = source;
                 runOnUiThread(() -> {
                     sourceBitmap = finalSource;
@@ -458,12 +513,14 @@ public final class MainActivity extends Activity {
                     targetBitmap = result.firstFrame;
                     targetFaces = result.firstFrameFaces;
                     videoDurationMs = result.durationMs;
-                    long minDuration = Math.min(2000L, videoDurationMs);
-                    selectedExportDurationMs = minDuration;
-                    exportDurationSeekBar.setEnabled(videoDurationMs > minDuration);
-                    exportDurationSeekBar.setProgress(0);
-                    exportDurationLabel.setText("Selected duration: " + formatDuration(selectedExportDurationMs)
-                            + " (from the beginning of the video; maximum " + formatDuration(videoDurationMs) + ")");
+                    selectedExportEndMs = Math.max(selectedExportStartMs + Math.min(2000L, videoDurationMs - selectedExportStartMs),
+                            Math.min(videoDurationMs, 2000L));
+                    selectedExportEndMs = Math.min(videoDurationMs, selectedExportEndMs);
+                    exportStartSeekBar.setEnabled(videoDurationMs > 2000L);
+                    exportEndSeekBar.setEnabled(videoDurationMs > 2000L);
+                    exportStartSeekBar.setProgress((int) Math.round(selectedExportStartMs * 1000.0 / videoDurationMs));
+                    exportEndSeekBar.setProgress((int) Math.round(selectedExportEndMs * 1000.0 / videoDurationMs));
+                    updateVideoRangeLabels();
                     selectedSourceFace = -1;
                     selectedTargetFace = -1;
                     sourcePreview.setImageBitmap(finalSource);
@@ -590,7 +647,10 @@ public final class MainActivity extends Activity {
         final Uri videoUri = targetVideoUri;
         exportVideoButton.setEnabled(false);
         processVideoFrameButton.setEnabled(false);
-        final long durationMs = selectedExportDurationMs > 0 ? selectedExportDurationMs : Math.min(2000L, videoDurationMs);
+        final long startMs = selectedExportStartMs;
+        final long endMs = selectedExportEndMs > startMs ? selectedExportEndMs
+                : Math.min(videoDurationMs, startMs + 2000L);
+        final long durationMs = endMs - startMs;
         final int fps = exportFpsSpinner != null && exportFpsSpinner.getSelectedItemPosition() == 1 ? 24 : 5;
         setStatus("Swapping video frames and encoding a " + formatDuration(durationMs)
                 + " H.264 MP4 locally at " + fps + " FPS…");
@@ -602,7 +662,7 @@ public final class MainActivity extends Activity {
                                 detectorFile, arcFaceFile, swapperFile,
                                 landmarkFile, meshFile,
                                 source, sourceFace, firstFrame, targetFace, 0.5f, 12,
-                                0L, durationMs, fps);
+                                startMs, endMs, fps);
                 if (!output.isFile() || output.length() <= 0 || count <= 0) {
                     throw new IllegalStateException("The encoder did not create a playable MP4.");
                 }
@@ -624,6 +684,15 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void updateVideoRangeLabels() {
+        long duration = Math.max(0L, selectedExportEndMs - selectedExportStartMs);
+        if (exportStartLabel != null) exportStartLabel.setText("Start: " + formatDuration(selectedExportStartMs));
+        if (exportEndLabel != null) exportEndLabel.setText("End: " + formatDuration(selectedExportEndMs));
+        if (exportDurationLabel != null) exportDurationLabel.setText(
+                "Selected duration: " + formatDuration(duration)
+                + ". Analyze again after changing the start point to refresh face selection.");
     }
 
     private String formatDuration(long durationMs) {
