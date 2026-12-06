@@ -14,7 +14,7 @@ public final class FaceFusionInSwapperPipeline {
   double[] transform=FaceLandmarkAlignment.estimateSimilarityTransformRansac(t5,FaceLandmarkAlignment.Template.ARCFACE_128);
   return FaceFusionPasteBack.compose(target,generated,transform,128,feather,tf.landmarks,t68);
  }
- public static Bitmap swapSelectedTargetFaceAndComposite(Bitmap source,
+ public static Bitmap swapSelectedTargetFaceAndCompositeWithMesh(Bitmap source,
         ScrfdOutputDecoder.Detection sf, float[] sourceMesh478,
         Bitmap target, ScrfdOutputDecoder.Detection tf, float[] targetMesh478,
         ArcFaceOnnxRunner arc, InSwapperOnnxRunner swap, float[] emap,
