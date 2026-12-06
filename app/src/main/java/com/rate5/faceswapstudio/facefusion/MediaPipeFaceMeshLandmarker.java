@@ -82,7 +82,7 @@ public final class MediaPipeFaceMeshLandmarker implements AutoCloseable {
         try {
             MPImage input = new BitmapImageBuilder(crop).build();
             FaceLandmarkerResult result = landmarker.detect(input);
-            List<List<com.google.mediapipe.framework.structures.NormalizedLandmark>> faces =
+            List<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> faces =
                     result.faceLandmarks();
             if (faces == null || faces.isEmpty() || faces.get(0).size() < LANDMARK_COUNT) {
                 throw new IllegalStateException("MediaPipe did not return the expected 478-point face mesh.");
