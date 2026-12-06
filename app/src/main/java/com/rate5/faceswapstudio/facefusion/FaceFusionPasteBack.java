@@ -159,30 +159,38 @@ public final class FaceFusionPasteBack {
     private static void preserveTargetMouthMesh(int[] composed, int[] original,
             int width, int height, float[] mesh) {
         if (mesh == null || mesh.length != 478 * 2) return;
-        int[] ids = {61, 291, 13, 14};
+
+        // Use the inner-lip contour rather than the outer lip corners. This
+        // protects dark mouth interior / visible tongue detail while allowing
+        // the generated source identity to replace the target's outer lips.
+        int[] ids = {78, 308, 13, 14};
         for (int id : ids) {
-            if (id < 0 || id >= 478 || !Float.isFinite(mesh[id * 2])
-                    || !Float.isFinite(mesh[id * 2 + 1])) return;
+            if (!Float.isFinite(mesh[id * 2]) || !Float.isFinite(mesh[id * 2 + 1])) return;
         }
-        double leftX = mesh[61 * 2], leftY = mesh[61 * 2 + 1];
-        double rightX = mesh[291 * 2], rightY = mesh[291 * 2 + 1];
+
+        double leftX = mesh[78 * 2], leftY = mesh[78 * 2 + 1];
+        double rightX = mesh[308 * 2], rightY = mesh[308 * 2 + 1];
         double upperX = mesh[13 * 2], upperY = mesh[13 * 2 + 1];
         double lowerX = mesh[14 * 2], lowerY = mesh[14 * 2 + 1];
         double mouthWidth = Math.hypot(rightX - leftX, rightY - leftY);
-        if (!Double.isFinite(mouthWidth) || mouthWidth < 2.0) return;
+        double mouthGap = Math.hypot(lowerX - upperX, lowerY - upperY);
+        if (!Double.isFinite(mouthWidth) || !Double.isFinite(mouthGap)
+                || mouthWidth < 3.0) return;
+
+        // A closed mouth has no interior to restore. Avoid creating a target-
+        // colored oval over the source person's lips in normal speech frames.
+        if (mouthGap < mouthWidth * 0.035) return;
 
         double centerX = (leftX + rightX) * 0.5;
-        double lipCenterY = (upperY + lowerY) * 0.5;
-        // Bias the protected zone downward to include a protruding tongue.
-        double centerY = lipCenterY + mouthWidth * 0.24;
-        double radiusX = mouthWidth * 1.22;
-        double radiusY = Math.max(mouthWidth * 0.92,
-                Math.abs(lowerY - upperY) * 2.8);
+        double centerY = (upperY + lowerY) * 0.5;
+        double radiusX = mouthWidth * 0.43;
+        double radiusY = Math.max(mouthGap * 0.78, mouthWidth * 0.075);
         int x1 = clamp((int) Math.floor(centerX - radiusX - 2), 0, width);
         int y1 = clamp((int) Math.floor(centerY - radiusY - 2), 0, height);
         int x2 = clamp((int) Math.ceil(centerX + radiusX + 2), 0, width);
         int y2 = clamp((int) Math.ceil(centerY + radiusY + 2), 0, height);
-        double feather = Math.max(3.0, Math.min(radiusX, radiusY) * 0.20);
+        double feather = Math.max(1.5, Math.min(radiusX, radiusY) * 0.24);
+
         for (int y = y1; y < y2; y++) {
             for (int x = x1; x < x2; x++) {
                 double nx = (x - centerX) / radiusX;
