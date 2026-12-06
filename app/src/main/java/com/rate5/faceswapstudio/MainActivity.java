@@ -51,7 +51,8 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_TARGET_VIDEO = 4207;
     private static final int REQUEST_SAVE_VIDEO = 4208;
     private static final int REQUEST_ALL_MODELS = 4209;
-    private static final int REQUEST_2DFAN4_MODEL = 4210;\n    private static final int REQUEST_FACEMESH_MODEL = 4211;
+    private static final int REQUEST_2DFAN4_MODEL = 4210;
+    private static final int REQUEST_FACEMESH_MODEL = 4211;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
@@ -169,7 +170,8 @@ Model weights have separate licenses; INSwapper is marked non-commercial.");
         addModelButton(root, "Install SCRFD detector (640 x 640)", REQUEST_SCRFD_MODEL);
         addModelButton(root, "Install ArcFace recognizer", REQUEST_ARCFACE_MODEL);
         addModelButton(root, "Install INSwapper 128 FP16", REQUEST_INSWAPPER_MODEL);
-        addModelButton(root, "Install MediaPipe Face Mesh (468/478 points)", REQUEST_FACEMESH_MODEL);\n        addModelButton(root, "Install optional 2DFAN4 68-point fallback", REQUEST_2DFAN4_MODEL);
+        addModelButton(root, "Install MediaPipe Face Mesh (468/478 points)", REQUEST_FACEMESH_MODEL);
+        addModelButton(root, "Install optional 2DFAN4 68-point fallback", REQUEST_2DFAN4_MODEL);
         root.addView(label("Optional model for detailed jaw, cheek, eye, nose, and mouth landmarks. It will be validated first; it will not change the working swap mask until tested."), matchWrap());
 
         root.addView(sectionTitle("4. Face selection and swap"));
@@ -829,7 +831,9 @@ Model weights have separate licenses; INSwapper is marked non-commercial.");
                 asset = ModelAssetStore.Asset.ARCFACE;
             } else if (name.contains("reswapper") || name.contains("inswapper")) {
                 asset = ModelAssetStore.Asset.INSWAPPER;
-            } else if (name.contains("face_landmarker") || name.contains("facemesh") || name.contains("mediapipe")) {\n                asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;\n            } else if (name.contains("face_landmarker") || name.contains("facemesh") || name.contains("mediapipe")) {\n                asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;\n            } else if (name.contains("2dfan4")) {
+            } else if (name.contains("face_landmarker") || name.contains("facemesh") || name.contains("mediapipe")) {
+                asset = ModelAssetStore.Asset.MEDIAPIPE_FACE_LANDMARKER;
+            } else if (name.contains("2dfan4")) {
                 asset = ModelAssetStore.Asset.TWODFAN4;
             }
             if (asset == null) {
@@ -905,7 +909,8 @@ Model weights have separate licenses; INSwapper is marked non-commercial.");
             case SCRFD: return REQUEST_SCRFD_MODEL;
             case ARCFACE: return REQUEST_ARCFACE_MODEL;
             case INSWAPPER: return REQUEST_INSWAPPER_MODEL;
-            case TWODFAN4: return REQUEST_2DFAN4_MODEL;\n            case MEDIAPIPE_FACE_LANDMARKER: return REQUEST_FACEMESH_MODEL;
+            case TWODFAN4: return REQUEST_2DFAN4_MODEL;
+            case MEDIAPIPE_FACE_LANDMARKER: return REQUEST_FACEMESH_MODEL;
             default: return -1;
         }
     }
