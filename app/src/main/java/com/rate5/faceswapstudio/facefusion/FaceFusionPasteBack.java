@@ -46,6 +46,15 @@ public final class FaceFusionPasteBack {
             Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
             int cropSize, int featherPixels, float[] targetLandmarks,
             float[] targetLandmarks68) {
+        return compose(target, generatedNchwRgb, sourceToCrop, cropSize,
+                featherPixels, targetLandmarks, targetLandmarks68, null);
+    }
+
+    /** Color-matches the generated crop to the target's aligned scene-lit skin. */
+    public static Bitmap compose(
+            Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
+            int cropSize, int featherPixels, float[] targetLandmarks,
+            float[] targetLandmarks68, int[] targetAlignedArgb) {
         if (target == null || target.isRecycled()) {
             throw new IllegalArgumentException("A valid target bitmap is required.");
         }
@@ -66,12 +75,19 @@ public final class FaceFusionPasteBack {
             throw new IllegalArgumentException("Affine transform is not invertible.");
         }
 
+        if (targetAlignedArgb != null && targetAlignedArgb.length != cropSize * cropSize) {
+            throw new IllegalArgumentException("Aligned target reference must match the generated crop size.");
+        }
         double[][] landmarkMask = buildLandmarkMask(targetLandmarks68, a, b, tx, c, d, ty);
-        // Apply restrained local unsharp masking only around detected eyes.
-        float[] eyeEnhancedRgb = landmarkMask != null
-                ? sharpenFacialDetails(generatedNchwRgb, cropSize, targetLandmarks68,
-                        a, b, tx, c, d, ty)
+        // Match only low-frequency skin color from cheek/forehead patches; keep identity detail intact.
+        float[] colorMatchedRgb = targetAlignedArgb != null
+                ? matchSkinColor(generatedNchwRgb, targetAlignedArgb, cropSize)
                 : generatedNchwRgb;
+        // Keep sharpening restrained so color/texture differences are not amplified.
+        float[] eyeEnhancedRgb = landmarkMask != null
+                ? sharpenFacialDetails(colorMatchedRgb, cropSize, targetLandmarks68,
+                        a, b, tx, c, d, ty)
+                : colorMatchedRgb;
 
         int width = target.getWidth();
         int height = target.getHeight();
@@ -406,6 +422,60 @@ public final class FaceFusionPasteBack {
         return result;
     }
 
+    /**
+     * Conservative per-channel transfer from three skin-only regions in the
+     * aligned target crop. The gain/offset are damped to avoid washing out
+     * the generated identity or importing target facial features.
+     */
+    private static float[] matchSkinColor(float[] generated, int[] reference, int size) {
+        if (generated == null || reference == null || generated.length != 3 * size * size
+                || reference.length != size * size || size < 32) return generated;
+        int plane = size * size;
+        double[] sumG = new double[3], sumR = new double[3];
+        double[] sumG2 = new double[3], sumR2 = new double[3];
+        int count = 0;
+        // Left cheek, right cheek, and forehead; avoid eyes, nose, and mouth.
+        double[][] patches = {{0.31,0.62,0.105,0.13},{0.69,0.62,0.105,0.13},
+                {0.50,0.30,0.13,0.075}};
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
+            double nx = (x + 0.5) / size, ny = (y + 0.5) / size;
+            boolean use = false;
+            for (double[] p : patches) {
+                double dx = (nx - p[0]) / p[2], dy = (ny - p[1]) / p[3];
+                if (dx * dx + dy * dy <= 1.0) { use = true; break; }
+            }
+            if (!use) continue;
+            int argb = reference[y * size + x];
+            double[] rv = {((argb >>> 16) & 255) / 255.0,
+                    ((argb >>> 8) & 255) / 255.0, (argb & 255) / 255.0};
+            int index = y * size + x;
+            for (int ch = 0; ch < 3; ch++) {
+                double gv = Math.max(0.0, Math.min(1.0, generated[ch * plane + index]));
+                sumG[ch] += gv; sumG2[ch] += gv * gv;
+                sumR[ch] += rv[ch]; sumR2[ch] += rv[ch] * rv[ch];
+            }
+            count++;
+        }
+        if (count < 20) return generated;
+        double[] meanG = new double[3], meanR = new double[3];
+        double[] stdG = new double[3], stdR = new double[3], gain = new double[3];
+        for (int ch = 0; ch < 3; ch++) {
+            meanG[ch] = sumG[ch] / count; meanR[ch] = sumR[ch] / count;
+            stdG[ch] = Math.sqrt(Math.max(1.0e-5, sumG2[ch] / count - meanG[ch] * meanG[ch]));
+            stdR[ch] = Math.sqrt(Math.max(1.0e-5, sumR2[ch] / count - meanR[ch] * meanR[ch]));
+            double raw = stdR[ch] / stdG[ch];
+            gain[ch] = Math.max(0.82, Math.min(1.22, 1.0 + (raw - 1.0) * 0.55));
+        }
+        float[] out = generated.clone();
+        for (int i = 0; i < plane; i++) for (int ch = 0; ch < 3; ch++) {
+            double v = generated[ch * plane + i];
+            double adjusted = meanG[ch] + (v - meanG[ch]) * gain[ch]
+                    + (meanR[ch] - meanG[ch]) * 0.68;
+            out[ch * plane + i] = (float)Math.max(0.0, Math.min(1.0, adjusted));
+        }
+        return out;
+    }
+
     private static double[] average(float[] points, int start, int end) {
         double x = 0, y = 0;
         for (int i = start; i < end; i++) { x += points[i * 2]; y += points[i * 2 + 1]; }
@@ -434,7 +504,7 @@ public final class FaceFusionPasteBack {
                     : Math.max(0.0, Math.min(1.0, ((x - p[0]) * dx + (y - p[1]) * dy) / length2));
             minDistance = Math.min(minDistance, Math.hypot(x - (p[0] + t * dx), y - (p[1] + t * dy)));
         }
-        double feather = Math.max(1.0, Math.min(5.0, featherPixels * 0.55));
+        double feather = Math.max(2.0, Math.min(9.0, featherPixels * 0.72));
         return smoothstep(0.0, feather, minDistance);
     }
 
