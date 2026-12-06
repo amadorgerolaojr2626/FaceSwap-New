@@ -26,9 +26,23 @@ public final class VideoMp4Exporter {
 
     private VideoMp4Exporter() { }
 
+    /** Backward-compatible export entry point using the five-point fallback. */
     public static int exportTwoSecondSilentTest(
             Context context, Uri inputUri, File outputFile,
             File detectorModel, File arcFaceModel, File swapperModel,
+            Bitmap sourceImage, ScrfdOutputDecoder.Detection sourceFace,
+            Bitmap firstFrame, ScrfdOutputDecoder.Detection selectedTargetFace,
+            float weight, int featherPixels) throws Exception {
+        return exportTwoSecondSilentTest(context, inputUri, outputFile,
+                detectorModel, arcFaceModel, swapperModel, null,
+                sourceImage, sourceFace, firstFrame, selectedTargetFace,
+                weight, featherPixels);
+    }
+
+    /** Uses 68-point full-face landmarks when the 2DFAN4 model is supplied. */
+    public static int exportTwoSecondSilentTest(
+            Context context, Uri inputUri, File outputFile,
+            File detectorModel, File arcFaceModel, File swapperModel, File landmarkModel,
             Bitmap sourceImage, ScrfdOutputDecoder.Detection sourceFace,
             Bitmap firstFrame, ScrfdOutputDecoder.Detection selectedTargetFace,
             float weight, int featherPixels) throws Exception {
@@ -73,7 +87,7 @@ public final class VideoMp4Exporter {
 
             MuxState state = new MuxState();
             try (VideoFrameSwapProcessor processor = new VideoFrameSwapProcessor(
-                    detectorModel, arcFaceModel, swapperModel, swapperModel,
+                    detectorModel, arcFaceModel, swapperModel, swapperModel, landmarkModel,
                     firstFrame, selectedTargetFace, weight, featherPixels)) {
                 for (int i = 0; i < frameCount; i++) {
                     long timeUs = Math.min(i * FRAME_INTERVAL_US, Math.max(0, endUs - 1));
