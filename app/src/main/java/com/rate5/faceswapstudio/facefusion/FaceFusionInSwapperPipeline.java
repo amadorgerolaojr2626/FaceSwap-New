@@ -14,6 +14,20 @@ public final class FaceFusionInSwapperPipeline {
   double[] transform=FaceLandmarkAlignment.estimateSimilarityTransformRansac(t5,FaceLandmarkAlignment.Template.ARCFACE_128);
   return FaceFusionPasteBack.compose(target,generated,transform,128,feather,tf.landmarks,t68);
  }
+ public static Bitmap swapSelectedTargetFaceAndCompositeWithMesh(Bitmap source,
+        ScrfdOutputDecoder.Detection sf, float[] sourceMesh478,
+        Bitmap target, ScrfdOutputDecoder.Detection tf, float[] targetMesh478,
+        ArcFaceOnnxRunner arc, InSwapperOnnxRunner swap, float[] emap,
+        float weight, int feather) throws Exception {
+  float[] sourceFive = MediaPipeFaceMeshLandmarker.toFivePoints(sourceMesh478);
+  float[] targetFive = MediaPipeFaceMeshLandmarker.toFivePoints(targetMesh478);
+  float[] generated = swapSelectedTargetFace(source, sourceFive, target,
+          targetFive, arc, swap, emap, weight);
+  double[] transform = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
+          targetFive, FaceLandmarkAlignment.Template.ARCFACE_128);
+  return FaceFusionPasteBack.compose(target, generated, transform, 128,
+          feather, targetFive, targetMesh478);
+ }
  public static float[] swapSelectedTargetFace(Bitmap source,ScrfdOutputDecoder.Detection sf,Bitmap target,ScrfdOutputDecoder.Detection tf,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight)throws Exception{
   if(sf==null||tf==null)throw new IllegalArgumentException("Selected source and target faces are required.");
   return swapSelectedTargetFace(source,sf.landmarks,target,tf.landmarks,arc,swap,emap,weight);

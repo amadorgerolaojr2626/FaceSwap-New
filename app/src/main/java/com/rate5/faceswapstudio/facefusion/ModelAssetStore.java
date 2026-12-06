@@ -21,7 +21,8 @@ public final class ModelAssetStore {
         SCRFD("scrfd_detector.onnx"),
         ARCFACE("arcface_recognizer.onnx"),
         INSWAPPER("inswapper_128_fp16.onnx"),
-        TWODFAN4("2dfan4.onnx");
+        TWODFAN4("2dfan4.onnx"),
+        FACE_MESH("face_landmarker.task");
 
         final String filename;
         Asset(String filename) { this.filename = filename; }
@@ -63,7 +64,7 @@ public final class ModelAssetStore {
             if (temporary.length() < 1024L) {
                 throw new IllegalArgumentException("The selected file is too small to be an ONNX model.");
             }
-            validate(temporary, asset);
+            validate(context, temporary, asset);
             String digest = sha256(temporary);
 
             File backup = new File(directory, asset.filename + ".previous");
@@ -82,7 +83,7 @@ public final class ModelAssetStore {
         }
     }
 
-    private static void validate(File model, Asset asset) throws Exception {
+    private static void validate(Context context, File model, Asset asset) throws Exception {
         switch (asset) {
             case SCRFD:
                 // FaceFusion's standard SCRFD detector input size is 640x640.
@@ -109,6 +110,9 @@ public final class ModelAssetStore {
                 try (TwoDfan4OnnxRunner ignored = new TwoDfan4OnnxRunner(model.getAbsolutePath())) {
                     // Validate FaceFusion 2DFAN4 input and 68-point outputs.
                 }
+                break;
+            case FACE_MESH:
+                MediaPipeFaceMeshLandmarker.validate(context, model);
                 break;
             default:
                 throw new IllegalArgumentException("Unsupported model type.");
