@@ -326,6 +326,41 @@ public final class FaceFusionPasteBack {
         return result;
     }
 
+    /** Builds a crop-space contour from MediaPipe's 478-point face oval. */
+    private static double[][] buildMeshLandmarkMask(float[] points, double a, double b,
+            double tx, double c, double d, double ty) {
+        if (points == null || points.length != 478 * 2) return null;
+        for (float value : points) if (!Float.isFinite(value)) return null;
+        int[] oval = {10,338,297,332,284,251,389,356,454,323,361,288,
+                397,365,379,378,400,377,152,148,176,149,150,136,172,
+                58,132,93,234,127,162,21,54,103,67,109};
+        double[][] polygon = new double[oval.length][2];
+        for (int i = 0; i < oval.length; i++) {
+            int k = oval[i] * 2;
+            polygon[i] = mapPoint(points[k], points[k + 1], a, b, tx, c, d, ty);
+        }
+        double[] eyeA = averageIndices(points, new int[]{33,133,159,145});
+        double[] eyeB = averageIndices(points, new int[]{362,263,386,374});
+        double[] left = mapPoint(eyeA[0], eyeA[1], a, b, tx, c, d, ty);
+        double[] right = mapPoint(eyeB[0], eyeB[1], a, b, tx, c, d, ty);
+        if (distance(left, right) < 4.0
+                || !insidePolygon(left[0], left[1], polygon)
+                || !insidePolygon(right[0], right[1], polygon)) return null;
+        return polygon;
+    }
+
+    private static double[] averageIndices(float[] points, int[] indices) {
+        if (points == null || points.length != 478 * 2 || indices == null || indices.length == 0)
+            return new double[]{Double.NaN, Double.NaN};
+        double x = 0.0, y = 0.0;
+        for (int index : indices) {
+            if (index < 0 || index >= 478) return new double[]{Double.NaN, Double.NaN};
+            x += points[index * 2];
+            y += points[index * 2 + 1];
+        }
+        return new double[]{x / indices.length, y / indices.length};
+    }
+
     private static float[] sharpenMeshDetails(float[] chw, int size, float[] points,
             double a, double b, double tx, double c, double d, double ty) {
         double[] eyeA = averageIndices(points, new int[]{33,133,159,145});
