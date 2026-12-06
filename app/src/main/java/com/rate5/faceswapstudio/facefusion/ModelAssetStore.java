@@ -62,7 +62,7 @@ public final class ModelAssetStore {
             }
 
             if (temporary.length() < 1024L) {
-                throw new IllegalArgumentException("The selected file is too small to be an ONNX model.");
+                throw new IllegalArgumentException("The selected model file is too small to be valid.");
             }
             validate(context, temporary, asset);
             String digest = sha256(temporary);
