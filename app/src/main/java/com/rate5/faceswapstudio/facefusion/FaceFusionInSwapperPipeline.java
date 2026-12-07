@@ -43,7 +43,8 @@ public final class FaceFusionInSwapperPipeline {
   float[] sourceFive = MediaPipeFaceMeshLandmarker.toFivePoints(sourceMesh478);
   float[] targetFive = MediaPipeFaceMeshLandmarker.toFivePoints(targetMesh478);
   float[] generated = swapSelectedTargetFaceFromCachedSourceEmbedding(
-          sourceEmbedding, target, targetFive, arc, swap, emap, weight, framePixelScratch);
+          sourceEmbedding, target, targetFive, arc, swap, emap, weight,
+          framePixelScratch, target112Scratch, target128Scratch);
   double[] transform = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
           targetFive, FaceLandmarkAlignment.Template.ARCFACE_128);
   int[] targetAligned = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
@@ -56,7 +57,8 @@ public final class FaceFusionInSwapperPipeline {
  private static float[] swapSelectedTargetFaceFromCachedSourceEmbedding(
         float[] sourceEmbedding, Bitmap target, float[] targetFive,
         ArcFaceOnnxRunner arc, InSwapperOnnxRunner swap, float[] emap,
-        float weight, int[] framePixelScratch) throws Exception {
+        float weight, int[] framePixelScratch, int[] target112Scratch,
+        int[] target128Scratch) throws Exception {
   if (sourceEmbedding == null || sourceEmbedding.length != ArcFaceOnnxRunner.EMBEDDING_LENGTH
           || target == null || targetFive == null || arc == null || swap == null) {
    throw new IllegalArgumentException("Cached source embedding, target, landmarks, and model runners are required.");
