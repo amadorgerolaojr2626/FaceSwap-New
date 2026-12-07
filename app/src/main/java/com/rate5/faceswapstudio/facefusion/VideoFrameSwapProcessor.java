@@ -20,6 +20,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final MediaPipeFaceMeshLandmarker meshLandmarker;
     private final MediaPipeHandOcclusionDetector handOcclusionDetector;
     private final TemporalFaceMeshTracker mouthMeshTracker = new TemporalFaceMeshTracker();
+    private final TemporalOcclusionMaskTracker handMaskTracker = new TemporalOcclusionMaskTracker();
     private final float[] emap;
     private final float weight;
     private final int featherPixels;
@@ -158,6 +159,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
         if (targetFace == null) {
             mouthMeshTracker.reset();
+            handMaskTracker.reset();
             return null;
         }
 
@@ -262,9 +264,12 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         }
         if (handOcclusionDetector != null) {
             float[] handMask = handOcclusionDetector.detectMask(frame);
+            handMask = handMaskTracker.update(handMask, frame.getWidth(), frame.getHeight());
             Bitmap handPreserved = FaceOcclusionCompositor.composite(frame, result, handMask);
             if (result != frame && !result.isRecycled()) result.recycle();
             result = handPreserved;
+        } else {
+            handMaskTracker.reset();
         }
         updateTrackAnchor(targetFace, frame);
         return result;
