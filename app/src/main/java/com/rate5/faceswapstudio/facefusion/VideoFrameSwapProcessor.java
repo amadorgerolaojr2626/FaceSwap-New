@@ -124,7 +124,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             if (targetMesh.landmarkCount != 478) {
                 throw new IllegalStateException("MediaPipe did not return 478 target landmarks.");
             }
-            result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMesh(
+            result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMeshForVideo(
                     sourceImage, sourceFace, cachedSourceMesh478, frame, targetFace,
                     targetMesh.pointsXY, arcFace, swapper, emap, weight, featherPixels);
         } else if (landmarker != null) {
