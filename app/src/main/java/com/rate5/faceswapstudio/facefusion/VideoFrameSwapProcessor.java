@@ -28,6 +28,9 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     // Reused only inside synchronized process(); returned crops own separate arrays.
     private int[] framePixelScratch;
     private int[] composedPixelScratch;
+    // Reused 128x128 RGB crop outputs for video color matching and detail enhancement.
+    private float[] colorMatchScratch;
+    private float[] sharpenScratch;
     private float anchorX, anchorY, anchorWidth, anchorHeight;
     private static final float TRACK_SMOOTHING = 0.28f;
     private boolean closed;
@@ -94,6 +97,9 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         int initialPixelCount = Math.multiplyExact(firstFrame.getWidth(), firstFrame.getHeight());
         framePixelScratch = new int[initialPixelCount];
         composedPixelScratch = new int[initialPixelCount];
+        int cropFloatCount = 3 * 128 * 128;
+        colorMatchScratch = new float[cropFloatCount];
+        sharpenScratch = new float[cropFloatCount];
         anchorX = centerX(selectedFirstFrameFace) / firstFrame.getWidth();
         anchorY = centerY(selectedFirstFrameFace) / firstFrame.getHeight();
         anchorWidth = (selectedFirstFrameFace.box[2] - selectedFirstFrameFace.box[0])
@@ -150,7 +156,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMeshForVideo(
                     sourceImage, sourceFace, cachedSourceMesh478, cachedSourceEmbedding,
                     frame, targetFace, targetMesh.pointsXY, arcFace, swapper, emap,
-                    weight, featherPixels, framePixelScratch, composedPixelScratch);
+                    weight, featherPixels, framePixelScratch, composedPixelScratch,
+                    colorMatchScratch, sharpenScratch);
         } else if (landmarker != null) {
             if (cachedSourceLandmarks68 == null || cachedSourceImage != sourceImage
                     || cachedSourceFace != sourceFace) {
