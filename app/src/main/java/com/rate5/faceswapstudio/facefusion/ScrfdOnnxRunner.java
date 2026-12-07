@@ -7,7 +7,6 @@ import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
 
-import java.lang.reflect.Array;
 import java.nio.FloatBuffer;
 import java.util.Collections;
 import java.util.HashMap;
@@ -20,6 +19,7 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
     private final int width;
     private final int height;
     private final String[] outputNames;
+    private final int[] outputElementCounts;
     private final String inputName;
 
     public ScrfdOnnxRunner(String modelPath, int detectorWidth, int detectorHeight)
@@ -45,6 +45,7 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
                 throw new IllegalArgumentException("Expected nine SCRFD outputs; inspect this model's graph.");
             }
             outputNames = session.getOutputInfo().keySet().toArray(new String[0]);
+            outputElementCounts = new int[outputNames.length];
             int[] strides = {8, 16, 32};
             for (int i = 0; i < outputNames.length; i++) {
                 String name = outputNames[i];
@@ -72,6 +73,7 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
                             + "' has " + actualElements + " elements; expected "
                             + expectedElements + " for FaceFusion output position " + i + ".");
                 }
+                outputElementCounts[i] = Math.toIntExact(expectedElements);
             }
         } catch (Exception error) {
             session.close();
@@ -115,8 +117,19 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
                     new java.util.HashSet<>(java.util.Arrays.asList(outputNames)))) {
             float[][] outputs = new float[outputNames.length][];
             for (int i = 0; i < outputNames.length; i++) {
-                Object value = result.get(outputNames[i]).get().getValue();
-                outputs[i] = flatten(value);
+                if (!(result.get(outputNames[i]).get() instanceof OnnxTensor)) {
+                    throw new IllegalStateException("SCRFD output '" + outputNames[i]
+                            + "' is not an ONNX tensor.");
+                }
+                OnnxTensor output = (OnnxTensor) result.get(outputNames[i]).get();
+                FloatBuffer values = output.getFloatBuffer();
+                if (values == null || values.remaining() != outputElementCounts[i]) {
+                    throw new IllegalStateException("SCRFD output '" + outputNames[i]
+                            + "' has an unexpected float-buffer length.");
+                }
+                float[] flattened = new float[outputElementCounts[i]];
+                values.get(flattened);
+                outputs[i] = flattened;
             }
             return outputs;
         }
@@ -151,47 +164,6 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
                     + java.util.Arrays.toString(shape));
         }
         return entry.getKey();
-    }
-
-    private static float[] flatten(Object value) {
-        if (value == null || !value.getClass().isArray()) {
-            throw new IllegalArgumentException("SCRFD returned a non-array tensor value.");
-        }
-        float[] flattened = new float[countFloatValues(value)];
-        fillFloatValues(value, flattened, new int[]{0});
-        return flattened;
-    }
-
-    // Flatten ONNX's nested float arrays without boxing every value into Float
-    // objects and growing an ArrayList on each video frame.
-    private static int countFloatValues(Object array) {
-        int count = 0;
-        int length = Array.getLength(array);
-        for (int i = 0; i < length; i++) {
-            Object item = Array.get(array, i);
-            if (item instanceof Float) {
-                count++;
-            } else if (item != null && item.getClass().isArray()) {
-                count = Math.addExact(count, countFloatValues(item));
-            } else {
-                throw new IllegalArgumentException("SCRFD returned an unsupported tensor element type.");
-            }
-        }
-        return count;
-    }
-
-    private static void fillFloatValues(Object array, float[] output, int[] index) {
-        int length = Array.getLength(array);
-        for (int i = 0; i < length; i++) {
-            Object item = Array.get(array, i);
-            if (item instanceof Float) {
-                output[index[0]++] = (Float) item;
-            } else if (item != null && item.getClass().isArray()) {
-                fillFloatValues(item, output, index);
-            } else {
-                throw new IllegalArgumentException("SCRFD returned an unsupported tensor element type.");
-            }
-        }
     }
 
     @Override
