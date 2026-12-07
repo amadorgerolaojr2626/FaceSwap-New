@@ -208,7 +208,10 @@ public final class FaceFusionPasteBack {
             // Preserve the target's live mouth region using the actual MediaPipe
             // lip contour. The SCRFD five-point ellipse was too small to retain
             // a protruding tongue or food crossing the lips during licking/eating.
-            preserveTargetMouthMesh(base, original, width, height, targetLandmarks68, extendedMouthPreservation);
+            // Preserve the complete visible mouth using its 20-point outer-lip
+            // contour; the video path also adds a restrained lower-tongue allowance.
+            MouthPreservationMask.apply(base, original, width, height,
+                    targetLandmarks68, extendedMouthPreservation);
         } else if (targetLandmarks != null) {
             preserveTargetMouth(base, original, width, height, targetLandmarks);
         }
