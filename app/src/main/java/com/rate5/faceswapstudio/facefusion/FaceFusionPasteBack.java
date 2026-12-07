@@ -525,13 +525,15 @@ public final class FaceFusionPasteBack {
             }
             if (!use) continue;
             int argb = reference[y * size + x];
-            double[] rv = {((argb >>> 16) & 255) / 255.0,
-                    ((argb >>> 8) & 255) / 255.0, (argb & 255) / 255.0};
+            double red = ((argb >>> 16) & 255) / 255.0;
+            double green = ((argb >>> 8) & 255) / 255.0;
+            double blue = (argb & 255) / 255.0;
             int index = y * size + x;
             for (int ch = 0; ch < 3; ch++) {
                 double gv = Math.max(0.0, Math.min(1.0, generated[ch * plane + index]));
+                double rv = ch == 0 ? red : (ch == 1 ? green : blue);
                 sumG[ch] += gv; sumG2[ch] += gv * gv;
-                sumR[ch] += rv[ch]; sumR2[ch] += rv[ch] * rv[ch];
+                sumR[ch] += rv; sumR2[ch] += rv * rv;
             }
             count++;
         }
