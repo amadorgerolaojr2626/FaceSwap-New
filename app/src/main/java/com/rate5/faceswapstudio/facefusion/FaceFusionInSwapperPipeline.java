@@ -46,7 +46,7 @@ public final class FaceFusionInSwapperPipeline {
   int[] targetAligned = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
           FaceLandmarkAlignment.Template.ARCFACE_128, framePixelScratch);
   return FaceFusionPasteBack.compose(target, generated, transform, 128,
-          feather, targetFive, targetMesh478, targetAligned, true);
+          feather, targetFive, targetMesh478, targetAligned, true, framePixelScratch);
  }
 
  private static float[] swapSelectedTargetFaceFromCachedSourceEmbedding(
