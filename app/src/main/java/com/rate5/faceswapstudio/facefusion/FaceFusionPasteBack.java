@@ -74,6 +74,17 @@ public final class FaceFusionPasteBack {
             int cropSize, int featherPixels, float[] targetLandmarks,
             float[] targetLandmarks68, int[] targetAlignedArgb,
             boolean extendedMouthPreservation) {
+        return compose(target, generatedNchwRgb, sourceToCrop, cropSize,
+                featherPixels, targetLandmarks, targetLandmarks68,
+                targetAlignedArgb, extendedMouthPreservation, null);
+    }
+
+    /** Video-only overload reusing storage for the unmodified target pixels. */
+    public static Bitmap compose(
+            Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
+            int cropSize, int featherPixels, float[] targetLandmarks,
+            float[] targetLandmarks68, int[] targetAlignedArgb,
+            boolean extendedMouthPreservation, int[] originalPixelsScratch) {
         if (target == null || target.isRecycled()) {
             throw new IllegalArgumentException("A valid target bitmap is required.");
         }
@@ -110,9 +121,18 @@ public final class FaceFusionPasteBack {
 
         int width = target.getWidth();
         int height = target.getHeight();
-        int[] base = new int[width * height];
+        int pixelCount = Math.multiplyExact(width, height);
+        int[] base = new int[pixelCount];
         target.getPixels(base, 0, width, 0, 0, width, height);
-        int[] original = targetLandmarks != null ? base.clone() : null;
+        int[] original = null;
+        if (targetLandmarks != null) {
+            original = originalPixelsScratch != null
+                    && originalPixelsScratch.length == pixelCount
+                    ? originalPixelsScratch : new int[pixelCount];
+            // base now becomes the composited output; preserve the untouched
+            // target pixels in reusable storage for the final mouth restoration.
+            System.arraycopy(base, 0, original, 0, pixelCount);
+        }
 
         // Inverse-transform crop corners without allocating temporary point arrays.
         double p00x = (-d * tx + b * ty) / determinant;
