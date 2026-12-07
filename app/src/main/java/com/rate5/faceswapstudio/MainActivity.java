@@ -70,6 +70,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_2DFAN4_MODEL = 4210;
     private static final int REQUEST_MEDIAPIPE_MODEL = 4211;
     private static final int REQUEST_MODEL_FOLDER = 4212;
+    private static final int REQUEST_HAND_LANDMARKER_MODEL = 4213;
     private final ExecutorService modelExecutor = Executors.newSingleThreadExecutor();
 
     private Uri sourceUri;
@@ -1076,6 +1077,17 @@ public final class MainActivity extends Activity {
                     composed = com.rate5.faceswapstudio.facefusion.FaceFusionInSwapperPipeline
                             .swapSelectedTargetFaceAndCompositeWithMesh(source, sourceFace, sm.pointsXY,
                                     target, targetFace, tm.pointsXY, arcFace, swapper, emap, 0.5f, 12);
+                    java.io.File handModel = ModelAssetStore.getInstalledFile(
+                            getApplicationContext(), ModelAssetStore.Asset.HAND_LANDMARKER);
+                    if (handModel.isFile()) {
+                        try (com.rate5.faceswapstudio.facefusion.MediaPipeHandOcclusionDetector hands =
+                                     new com.rate5.faceswapstudio.facefusion.MediaPipeHandOcclusionDetector(
+                                             getApplicationContext(), handModel)) {
+                            float[] handMask = hands.detectMask(target);
+                            composed = com.rate5.faceswapstudio.facefusion.FaceOcclusionCompositor
+                                    .composite(target, composed, handMask);
+                        }
+                    }
                 } else if (use68) {
                     com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.Result s68 =
                             com.rate5.faceswapstudio.facefusion.TwoDfan4Landmarker.detect(source, sourceFace, landmarker);
@@ -1270,6 +1282,8 @@ public final class MainActivity extends Activity {
                 asset = ModelAssetStore.Asset.INSWAPPER;
             } else if (name.contains("2dfan4")) {
                 asset = ModelAssetStore.Asset.TWODFAN4;
+            } else if (name.contains("hand_landmarker") || name.contains("hand_landmark")) {
+                asset = ModelAssetStore.Asset.HAND_LANDMARKER;
             } else if (name.contains("face_landmarker") || name.contains("face_mesh") || name.contains("mediapipe")) {
                 asset = ModelAssetStore.Asset.FACE_MESH;
             }
@@ -1348,6 +1362,7 @@ public final class MainActivity extends Activity {
             case INSWAPPER: return REQUEST_INSWAPPER_MODEL;
             case TWODFAN4: return REQUEST_2DFAN4_MODEL;
             case FACE_MESH: return REQUEST_MEDIAPIPE_MODEL;
+            case HAND_LANDMARKER: return REQUEST_HAND_LANDMARKER_MODEL;
             default: return -1;
         }
     }
@@ -1372,6 +1387,8 @@ public final class MainActivity extends Activity {
             asset = ModelAssetStore.Asset.INSWAPPER;
         } else if (requestCode == REQUEST_2DFAN4_MODEL) {
             asset = ModelAssetStore.Asset.TWODFAN4;
+        } else if (requestCode == REQUEST_HAND_LANDMARKER_MODEL) {
+            asset = ModelAssetStore.Asset.HAND_LANDMARKER;
         } else {
             asset = ModelAssetStore.Asset.FACE_MESH;
         }
