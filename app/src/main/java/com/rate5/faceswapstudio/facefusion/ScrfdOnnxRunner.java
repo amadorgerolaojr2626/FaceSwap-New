@@ -81,13 +81,29 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
 
     /** Returns nine flattened outputs in the model's declared output order. */
     public synchronized float[][] run(float[] detectorInputNchw) throws Exception {
-        int expected = 3 * width * height;
+        return runInternal(detectorInputNchw, true);
+    }
+
+    /**
+     * Fast path for the package's own preprocessor, which generates only finite
+     * normalized channel values from 8-bit pixels. Keep run() validated for
+     * external callers that may supply arbitrary tensors.
+     */
+    synchronized float[][] runPreprocessed(float[] detectorInputNchw) throws Exception {
+        return runInternal(detectorInputNchw, false);
+    }
+
+    private float[][] runInternal(float[] detectorInputNchw, boolean validateFinite)
+            throws Exception {
+        int expected = Math.multiplyExact(3, Math.multiplyExact(width, height));
         if (detectorInputNchw == null || detectorInputNchw.length != expected) {
             throw new IllegalArgumentException("SCRFD input must contain exactly " + expected + " floats.");
         }
-        for (float value : detectorInputNchw) {
-            if (!Float.isFinite(value)) {
-                throw new IllegalArgumentException("SCRFD input contains a non-finite value.");
+        if (validateFinite) {
+            for (float value : detectorInputNchw) {
+                if (!Float.isFinite(value)) {
+                    throw new IllegalArgumentException("SCRFD input contains a non-finite value.");
+                }
             }
         }
 
