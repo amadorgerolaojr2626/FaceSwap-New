@@ -19,6 +19,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final TwoDfan4OnnxRunner landmarker;
     private final MediaPipeFaceMeshLandmarker meshLandmarker;
     private final MediaPipeHandOcclusionDetector handOcclusionDetector;
+    private final MediaPipeObjectSegmenter objectSegmenter;
+    private final TemporalOcclusionMaskTracker objectMaskTracker = new TemporalOcclusionMaskTracker();
     private final TemporalFaceMeshTracker mouthMeshTracker = new TemporalFaceMeshTracker();
     private final TemporalOcclusionMaskTracker handMaskTracker = new TemporalOcclusionMaskTracker();
     private final float[] emap;
@@ -83,6 +85,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         TwoDfan4OnnxRunner fan = null;
         MediaPipeFaceMeshLandmarker mesh = null;
         MediaPipeHandOcclusionDetector hands = null;
+        MediaPipeObjectSegmenter objects = null;
         try {
             arc = new ArcFaceOnnxRunner(arcFaceModel.getAbsolutePath());
             ins = new InSwapperOnnxRunner(swapperModel.getAbsolutePath());
@@ -102,18 +105,29 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                         // Keep video swapping available if the optional hand model cannot initialize.
                     }
                 }
+                File objectModel = ModelAssetStore.getInstalledFile(
+                        context, ModelAssetStore.Asset.OBJECT_SEGMENTER);
+                if (objectModel != null && objectModel.isFile()) {
+                    try {
+                        objects = MediaPipeObjectSegmenter.create(context, objectModel);
+                    } catch (Exception optionalObjectModelError) {
+                        // Keep video swapping available if the optional segmenter cannot initialize.
+                    }
+                }
             }
             arcFace = arc;
             swapper = ins;
             landmarker = fan;
             meshLandmarker = mesh;
             handOcclusionDetector = hands;
+            objectSegmenter = objects;
         } catch (Exception error) {
             if (arc != null) try { arc.close(); } catch (Exception ignored) { }
             if (ins != null) try { ins.close(); } catch (Exception ignored) { }
             if (fan != null) try { fan.close(); } catch (Exception ignored) { }
             if (mesh != null) try { mesh.close(); } catch (Exception ignored) { }
             if (hands != null) try { hands.close(); } catch (Exception ignored) { }
+            if (objects != null) try { objects.close(); } catch (Exception ignored) { }
             try { detector.close(); } catch (Exception ignored) { }
             throw error;
         }
@@ -160,6 +174,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         if (targetFace == null) {
             mouthMeshTracker.reset();
             handMaskTracker.reset();
+            objectMaskTracker.reset();
             return null;
         }
 
@@ -262,14 +277,27 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                         0, 0, frame.getWidth(), frame.getHeight());
             }
         }
+        float[] handMask = null;
+        float[] objectMask = null;
         if (handOcclusionDetector != null) {
-            float[] handMask = handOcclusionDetector.detectMask(frame);
+            handMask = handOcclusionDetector.detectMask(frame);
             handMask = handMaskTracker.update(handMask, frame.getWidth(), frame.getHeight());
-            Bitmap handPreserved = FaceOcclusionCompositor.composite(frame, result, handMask);
-            if (result != frame && !result.isRecycled()) result.recycle();
-            result = handPreserved;
         } else {
             handMaskTracker.reset();
+        }
+        if (objectSegmenter != null) {
+            objectMask = objectSegmenter.detectMask(frame, targetFace.box);
+            objectMask = objectMaskTracker.update(objectMask, frame.getWidth(), frame.getHeight());
+        } else {
+            objectMaskTracker.reset();
+        }
+        if (handMask != null || objectMask != null) {
+            float[] combinedMask = FaceOcclusionCompositor.combineMasks(
+                    handMask, objectMask, null,
+                    Math.multiplyExact(frame.getWidth(), frame.getHeight()));
+            Bitmap occlusionPreserved = FaceOcclusionCompositor.composite(frame, result, combinedMask);
+            if (result != frame && !result.isRecycled()) result.recycle();
+            result = occlusionPreserved;
         }
         updateTrackAnchor(targetFace, frame);
         return result;
