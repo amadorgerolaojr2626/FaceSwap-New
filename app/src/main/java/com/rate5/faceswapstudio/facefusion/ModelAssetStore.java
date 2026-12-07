@@ -10,11 +10,8 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 
 /**
- * Installs user-selected ONNX assets into private app storage after checking
- * their expected FaceFusion tensor contracts. No model is downloaded.
- *
- * Tensor-shape checks are compatibility checks, not proof of model identity,
- * provenance, safety, or redistribution rights.
+ * Installs user-selected model assets into private app storage after validation.
+ * No model is downloaded. Compatibility checks do not prove provenance or license.
  */
 public final class ModelAssetStore {
     public enum Asset {
@@ -22,7 +19,8 @@ public final class ModelAssetStore {
         ARCFACE("arcface_recognizer.onnx"),
         INSWAPPER("inswapper_128_fp16.onnx"),
         TWODFAN4("2dfan4.onnx"),
-        FACE_MESH("face_landmarker.task");
+        FACE_MESH("face_landmarker.task"),
+        HAND_LANDMARKER("hand_landmarker.task");
 
         final String filename;
         Asset(String filename) { this.filename = filename; }
@@ -50,7 +48,6 @@ public final class ModelAssetStore {
         }
         File temporary = new File(directory, asset.filename + ".importing");
         File destination = new File(directory, asset.filename);
-
         try {
             try (InputStream input = context.getContentResolver().openInputStream(source);
                  FileOutputStream output = new FileOutputStream(temporary)) {
@@ -60,13 +57,11 @@ public final class ModelAssetStore {
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 output.getFD().sync();
             }
-
             if (temporary.length() < 1024L) {
                 throw new IllegalArgumentException("The selected model file is too small or invalid.");
             }
             validate(context, temporary, asset);
             String digest = sha256(temporary);
-
             File backup = new File(directory, asset.filename + ".previous");
             if (destination.exists() && !destination.renameTo(backup)) {
                 throw new IllegalStateException("Could not safely replace the previous model.");
@@ -86,33 +81,26 @@ public final class ModelAssetStore {
     private static void validate(Context context, File model, Asset asset) throws Exception {
         switch (asset) {
             case SCRFD:
-                // FaceFusion's standard SCRFD detector input size is 640x640.
-                try (ScrfdOnnxRunner ignored = new ScrfdOnnxRunner(
-                        model.getAbsolutePath(), 640, 640)) {
-                    // Constructor validates FLOAT input and nine output tensor sizes/order.
-                }
+                try (ScrfdOnnxRunner ignored = new ScrfdOnnxRunner(model.getAbsolutePath(), 640, 640)) { }
                 break;
             case ARCFACE:
-                try (ArcFaceOnnxRunner ignored = new ArcFaceOnnxRunner(model.getAbsolutePath())) {
-                    // Constructor validates the expected ArcFace input and 512-D output.
-                }
+                try (ArcFaceOnnxRunner ignored = new ArcFaceOnnxRunner(model.getAbsolutePath())) { }
                 break;
             case INSWAPPER:
-                try (InSwapperOnnxRunner ignored = new InSwapperOnnxRunner(model.getAbsolutePath())) {
-                    // Constructor validates the FaceFusion INSwapper input/output signatures.
-                }
+                try (InSwapperOnnxRunner ignored = new InSwapperOnnxRunner(model.getAbsolutePath())) { }
                 float[] emap = OnnxLastFloatInitializerReader.extractInSwapperEmap(model);
                 if (emap.length != 512 * 512) {
                     throw new IllegalArgumentException("INSwapper EMAP must contain 512 x 512 values.");
                 }
                 break;
             case TWODFAN4:
-                try (TwoDfan4OnnxRunner ignored = new TwoDfan4OnnxRunner(model.getAbsolutePath())) {
-                    // Validate FaceFusion 2DFAN4 input and 68-point outputs.
-                }
+                try (TwoDfan4OnnxRunner ignored = new TwoDfan4OnnxRunner(model.getAbsolutePath())) { }
                 break;
             case FACE_MESH:
                 MediaPipeFaceMeshLandmarker.validate(context, model);
+                break;
+            case HAND_LANDMARKER:
+                MediaPipeHandOcclusionDetector.validate(context, model);
                 break;
             default:
                 throw new IllegalArgumentException("Unsupported model type.");
