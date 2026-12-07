@@ -22,6 +22,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final int featherPixels;
     private float[] cachedSourceLandmarks68;
     private float[] cachedSourceMesh478;
+    private float[] cachedSourceEmbedding;
     private Bitmap cachedSourceImage;
     private ScrfdOutputDecoder.Detection cachedSourceFace;
     private float anchorX, anchorY, anchorWidth, anchorHeight;
@@ -119,14 +120,23 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             if (cachedSourceMesh478 == null) {
                 throw new IllegalStateException("MediaPipe did not return 478 source landmarks.");
             }
+            if (cachedSourceEmbedding == null || cachedSourceImage != sourceImage
+                    || cachedSourceFace != sourceFace) {
+                float[] sourceFive = MediaPipeFaceMeshLandmarker.toFivePoints(cachedSourceMesh478);
+                int[] source112 = FaceFusionBitmapWarper.warpToArgbPixels(sourceImage, sourceFive,
+                        FaceLandmarkAlignment.Template.ARCFACE_112_V2);
+                cachedSourceEmbedding = arcFace.run(
+                        ArcFaceEmbeddingPreprocessor.prepareNchwRgb(source112));
+            }
             MediaPipeFaceMeshLandmarker.Result targetMesh =
                     meshLandmarker.detect(frame, targetFace);
             if (targetMesh.landmarkCount != 478) {
                 throw new IllegalStateException("MediaPipe did not return 478 target landmarks.");
             }
             result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMeshForVideo(
-                    sourceImage, sourceFace, cachedSourceMesh478, frame, targetFace,
-                    targetMesh.pointsXY, arcFace, swapper, emap, weight, featherPixels);
+                    sourceImage, sourceFace, cachedSourceMesh478, cachedSourceEmbedding,
+                    frame, targetFace, targetMesh.pointsXY, arcFace, swapper, emap,
+                    weight, featherPixels);
         } else if (landmarker != null) {
             if (cachedSourceLandmarks68 == null || cachedSourceImage != sourceImage
                     || cachedSourceFace != sourceFace) {
