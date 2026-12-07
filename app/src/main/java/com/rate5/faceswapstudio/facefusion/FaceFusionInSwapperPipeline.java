@@ -36,7 +36,8 @@ public final class FaceFusionInSwapperPipeline {
         ScrfdOutputDecoder.Detection sf, float[] sourceMesh478,
         float[] sourceEmbedding, Bitmap target, ScrfdOutputDecoder.Detection tf, float[] targetMesh478,
         ArcFaceOnnxRunner arc, InSwapperOnnxRunner swap, float[] emap,
-        float weight, int feather, int[] framePixelScratch) throws Exception {
+        float weight, int feather, int[] framePixelScratch,
+        int[] composedPixelScratch) throws Exception {
   float[] sourceFive = MediaPipeFaceMeshLandmarker.toFivePoints(sourceMesh478);
   float[] targetFive = MediaPipeFaceMeshLandmarker.toFivePoints(targetMesh478);
   float[] generated = swapSelectedTargetFaceFromCachedSourceEmbedding(
@@ -46,7 +47,8 @@ public final class FaceFusionInSwapperPipeline {
   int[] targetAligned = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
           FaceLandmarkAlignment.Template.ARCFACE_128, framePixelScratch);
   return FaceFusionPasteBack.compose(target, generated, transform, 128,
-          feather, targetFive, targetMesh478, targetAligned, true, framePixelScratch);
+          feather, targetFive, targetMesh478, targetAligned, true,
+          framePixelScratch, composedPixelScratch);
  }
 
  private static float[] swapSelectedTargetFaceFromCachedSourceEmbedding(
