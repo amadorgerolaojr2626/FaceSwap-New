@@ -3,13 +3,13 @@ package com.rate5.faceswapstudio.facefusion;
 import android.graphics.Bitmap;
 
 import java.io.File;
+import java.util.Arrays;
 import java.util.List;
 
 /**
  * Per-frame FaceFusion swap stage for a selected, consenting video subject.
- * Uses 2DFAN4 68-point landmarks for source/target alignment and target-mask
- * compositing when the optional landmark model is installed. INSwapper still
- * receives its required five-point alignment derived from those 68 points.
+ * Reuses source-only inference results between frames while retaining fresh
+ * target detection, target landmarks, and target identity balancing per frame.
  */
 public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final ScrfdFaceDetector detector;
@@ -20,8 +20,11 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final float weight;
     private final int featherPixels;
     private float[] cachedSourceLandmarks68;
+    private float[] cachedSourceEmbedding;
+    private float[] cachedSourceFivePoints;
     private Bitmap cachedSourceImage;
     private ScrfdOutputDecoder.Detection cachedSourceFace;
+    private boolean sourceLandmarksAttempted;
     private float anchorX;
     private float anchorY;
     private float anchorWidth;
@@ -92,48 +95,88 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         if (frame == null || sourceImage == null || sourceFace == null) {
             throw new IllegalArgumentException("Frame and selected source face are required.");
         }
+
         List<ScrfdOutputDecoder.Detection> faces = detector.detect(frame, 0.5f);
         ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
         if (targetFace == null) return null;
 
+        resetSourceCacheIfNeeded(sourceImage, sourceFace);
         Bitmap result;
         if (landmarker != null) {
-            if (cachedSourceLandmarks68 == null
-                    || cachedSourceImage != sourceImage || cachedSourceFace != sourceFace) {
+            // Source landmarks do not change during a video export. Attempt this
+            // expensive inference once, including when its confidence is low.
+            if (!sourceLandmarksAttempted) {
                 TwoDfan4Landmarker.Result sourceResult =
                         TwoDfan4Landmarker.detect(sourceImage, sourceFace, landmarker);
                 cachedSourceLandmarks68 = sourceResult.confidence >= 0.35f
                         ? sourceResult.pointsXY : null;
-                cachedSourceImage = sourceImage;
-                cachedSourceFace = sourceFace;
+                sourceLandmarksAttempted = true;
             }
+
             if (cachedSourceLandmarks68 != null) {
+                float[] sourceFive = TwoDfan4Landmarker.toFivePoints(cachedSourceLandmarks68);
+                float[] sourceEmbedding = getCachedSourceEmbedding(sourceImage, sourceFive);
                 TwoDfan4Landmarker.Result targetResult =
                         TwoDfan4Landmarker.detect(frame, targetFace, landmarker);
                 if (targetResult.confidence >= 0.35f) {
                     result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                            sourceImage, sourceFace, cachedSourceLandmarks68,
+                            sourceImage, sourceFace, cachedSourceLandmarks68, sourceEmbedding,
                             frame, targetFace, targetResult.pointsXY,
                             arcFace, swapper, emap, weight, featherPixels);
                 } else {
-                    // Keep the frame usable when a profile/occluded pose makes
-                    // the optional 68-point prediction unreliable.
-                    result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                            sourceImage, sourceFace, frame, targetFace,
-                            arcFace, swapper, emap, weight, featherPixels);
+                    result = swapWithFivePointFallback(
+                            sourceImage, sourceFace, sourceFace.landmarks,
+                            sourceEmbedding, frame, targetFace);
                 }
             } else {
-                result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                        sourceImage, sourceFace, frame, targetFace,
-                        arcFace, swapper, emap, weight, featherPixels);
+                float[] sourceEmbedding = getCachedSourceEmbedding(sourceImage, sourceFace.landmarks);
+                result = swapWithFivePointFallback(
+                        sourceImage, sourceFace, sourceFace.landmarks,
+                        sourceEmbedding, frame, targetFace);
             }
         } else {
-            result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                    sourceImage, sourceFace, frame, targetFace,
-                    arcFace, swapper, emap, weight, featherPixels);
+            float[] sourceEmbedding = getCachedSourceEmbedding(sourceImage, sourceFace.landmarks);
+            result = swapWithFivePointFallback(
+                    sourceImage, sourceFace, sourceFace.landmarks,
+                    sourceEmbedding, frame, targetFace);
         }
+
         updateTrackAnchor(targetFace, frame);
         return result;
+    }
+
+    private Bitmap swapWithFivePointFallback(
+            Bitmap sourceImage, ScrfdOutputDecoder.Detection sourceFace, float[] sourceFive,
+            float[] sourceEmbedding, Bitmap frame, ScrfdOutputDecoder.Detection targetFace)
+            throws Exception {
+        return FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
+                sourceImage, sourceFace, sourceEmbedding, frame, targetFace,
+                arcFace, swapper, emap, weight, featherPixels);
+    }
+
+    private void resetSourceCacheIfNeeded(
+            Bitmap sourceImage, ScrfdOutputDecoder.Detection sourceFace) {
+        if (cachedSourceImage == sourceImage && cachedSourceFace == sourceFace) return;
+        cachedSourceImage = sourceImage;
+        cachedSourceFace = sourceFace;
+        cachedSourceLandmarks68 = null;
+        cachedSourceEmbedding = null;
+        cachedSourceFivePoints = null;
+        sourceLandmarksAttempted = false;
+    }
+
+    private float[] getCachedSourceEmbedding(Bitmap sourceImage, float[] sourceFivePoints)
+            throws Exception {
+        if (cachedSourceEmbedding == null
+                || cachedSourceImage != sourceImage
+                || !Arrays.equals(cachedSourceFivePoints, sourceFivePoints)) {
+            int[] aligned = FaceFusionBitmapWarper.warpToArgbPixels(
+                    sourceImage, sourceFivePoints, FaceLandmarkAlignment.Template.ARCFACE_112_V2);
+            cachedSourceEmbedding = arcFace.run(
+                    ArcFaceEmbeddingPreprocessor.prepareNchwRgb(aligned));
+            cachedSourceFivePoints = sourceFivePoints.clone();
+        }
+        return cachedSourceEmbedding;
     }
 
     private ScrfdOutputDecoder.Detection chooseTrackedFace(
