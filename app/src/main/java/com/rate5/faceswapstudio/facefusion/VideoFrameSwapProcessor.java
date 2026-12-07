@@ -27,6 +27,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private ScrfdOutputDecoder.Detection cachedSourceFace;
     // Reused only inside synchronized process(); returned crops own separate arrays.
     private int[] framePixelScratch;
+    private int[] composedPixelScratch;
     private float anchorX, anchorY, anchorWidth, anchorHeight;
     private static final float TRACK_SMOOTHING = 0.28f;
     private boolean closed;
@@ -90,7 +91,9 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         }
         weight = faceSwapperWeight;
         this.featherPixels = featherPixels;
-        framePixelScratch = new int[firstFrame.getWidth() * firstFrame.getHeight()];
+        int initialPixelCount = Math.multiplyExact(firstFrame.getWidth(), firstFrame.getHeight());
+        framePixelScratch = new int[initialPixelCount];
+        composedPixelScratch = new int[initialPixelCount];
         anchorX = centerX(selectedFirstFrameFace) / firstFrame.getWidth();
         anchorY = centerY(selectedFirstFrameFace) / firstFrame.getHeight();
         anchorWidth = (selectedFirstFrameFace.box[2] - selectedFirstFrameFace.box[0])
@@ -108,6 +111,9 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         int requiredPixels = Math.multiplyExact(frame.getWidth(), frame.getHeight());
         if (framePixelScratch == null || framePixelScratch.length != requiredPixels) {
             framePixelScratch = new int[requiredPixels];
+        }
+        if (composedPixelScratch == null || composedPixelScratch.length != requiredPixels) {
+            composedPixelScratch = new int[requiredPixels];
         }
         List<ScrfdOutputDecoder.Detection> faces = detector.detect(frame, 0.5f);
         ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
@@ -144,7 +150,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMeshForVideo(
                     sourceImage, sourceFace, cachedSourceMesh478, cachedSourceEmbedding,
                     frame, targetFace, targetMesh.pointsXY, arcFace, swapper, emap,
-                    weight, featherPixels, framePixelScratch);
+                    weight, featherPixels, framePixelScratch, composedPixelScratch);
         } else if (landmarker != null) {
             if (cachedSourceLandmarks68 == null || cachedSourceImage != sourceImage
                     || cachedSourceFace != sourceFace) {
