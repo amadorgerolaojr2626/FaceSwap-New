@@ -1104,9 +1104,10 @@ public final class MainActivity extends Activity {
                             .swapSelectedTargetFaceAndComposite(source, sourceFace, target, targetFace,
                                     arcFace, swapper, emap, 0.5f, 12);
                 }
+                final Bitmap completedBitmap = composed;
                 runOnUiThread(() -> {
-                    resultBitmap = composed;
-                    resultPreview.setImageBitmap(composed);
+                    resultBitmap = completedBitmap;
+                    resultPreview.setImageBitmap(completedBitmap);
                     saveButton.setEnabled(true);
                     setStatus(useMesh
                             ? "478-point MediaPipe-assisted still-image swap finished. Review the face contour and blend before saving."
