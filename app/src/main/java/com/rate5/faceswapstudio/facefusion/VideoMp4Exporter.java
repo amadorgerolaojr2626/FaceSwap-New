@@ -92,6 +92,9 @@ public final class VideoMp4Exporter {
             muxer = new MediaMuxer(videoOnlyFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 
             MuxState state = new MuxState();
+            // Reuse one full-frame pixel buffer for the entire export instead of
+            // allocating width*height integers again for every encoded frame.
+            int[] encoderPixelScratch = new int[Math.multiplyExact(width, height)];
             try (VideoFrameSwapProcessor processor = new VideoFrameSwapProcessor(
                     context, meshModel, detectorModel, arcFaceModel, swapperModel,
                     swapperModel, landmarkModel, firstFrame, selectedTargetFace,
@@ -116,7 +119,7 @@ public final class VideoMp4Exporter {
                     try {
                         swapped = processor.process(decoded, sourceImage, sourceFace);
                         Bitmap frameToEncode = swapped == null ? decoded : swapped;
-                        queueBitmap(encoder, frameToEncode, outputTimeUs);
+                        queueBitmap(encoder, frameToEncode, outputTimeUs, encoderPixelScratch);
                         encodedFrames++;
                         if (progressListener != null) progressListener.onProgress(encodedFrames, frameCount);
                     } finally {
@@ -328,13 +331,14 @@ public final class VideoMp4Exporter {
         int outputSamples;
     }
 
-    private static void queueBitmap(MediaCodec codec, Bitmap bitmap, long ptsUs) throws Exception {
+    private static void queueBitmap(MediaCodec codec, Bitmap bitmap, long ptsUs,
+                                     int[] pixelScratch) throws Exception {
         int index = codec.dequeueInputBuffer(10_000);
         if (index < 0) throw new IllegalStateException("Video encoder input buffer timed out.");
         android.media.Image image = codec.getInputImage(index);
         if (image == null) throw new IllegalStateException("Encoder did not provide a flexible YUV input image.");
         try {
-            writeBitmapAsYuv420(bitmap, image);
+            writeBitmapAsYuv420(bitmap, image, pixelScratch);
             // Submit the input while its Image is still open. Closing the Image
             // before queueInputBuffer can release the backing storage on some
             // vendor codecs, resulting in an MP4 containing a track but no frames.
@@ -389,10 +393,13 @@ public final class VideoMp4Exporter {
         }
     }
 
-    private static void writeBitmapAsYuv420(Bitmap bitmap, android.media.Image image) {
+    private static void writeBitmapAsYuv420(Bitmap bitmap, android.media.Image image,
+                                             int[] pixels) {
         int width = bitmap.getWidth();
         int height = bitmap.getHeight();
-        int[] pixels = new int[width * height];
+        if (pixels == null || pixels.length != Math.multiplyExact(width, height)) {
+            throw new IllegalArgumentException("Reusable encoder pixel buffer has the wrong dimensions.");
+        }
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
         android.media.Image.Plane[] planes = image.getPlanes();
         if (planes.length != 3) throw new IllegalStateException("Encoder did not expose three YUV planes.");
