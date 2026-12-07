@@ -11,6 +11,14 @@ import android.graphics.Bitmap;
  * This is a portable fallback, not FaceFusion's full occlusion-aware mask stack.
  */
 public final class FaceFusionPasteBack {
+    // Immutable face-mask profile shared by every output pixel and video frame.
+    // Keeping it static avoids allocating a nested array for each mask sample.
+    private static final double[][] DEFAULT_FACE_PROFILE = {
+            {2, 7}, {10, 18}, {24, 31}, {40, 40},
+            {58, 43}, {74, 43}, {88, 40}, {100, 34},
+            {110, 26}, {118, 16}, {123, 4}, {125, 0}
+    };
+
     private FaceFusionPasteBack() { }
 
     public static Bitmap compose(
@@ -285,11 +293,7 @@ public final class FaceFusionPasteBack {
         // beyond the aligned cheeks on narrow or angled faces, making the pasted
         // head appear larger than the target. Keep the chin taper and reduce only
         // the lateral cheek/temple reach.
-        double[][] profile = {
-                {2, 7}, {10, 18}, {24, 31}, {40, 40},
-                {58, 43}, {74, 43}, {88, 40}, {100, 34},
-                {110, 26}, {118, 16}, {123, 4}, {125, 0}
-        };
+        double[][] profile = DEFAULT_FACE_PROFILE;
         if (py <= profile[0][0] || py >= profile[profile.length - 1][0]) {
             return 0.0;
         }
