@@ -85,7 +85,20 @@ public final class FaceFusionPasteBack {
             int cropSize, int featherPixels, float[] targetLandmarks,
             float[] targetLandmarks68, int[] targetAlignedArgb,
             boolean extendedMouthPreservation, int[] originalPixelsScratch) {
-        if (target == null || target.isRecycled()) {
+        return compose(target, generatedNchwRgb, sourceToCrop, cropSize,
+                featherPixels, targetLandmarks, targetLandmarks68,
+                targetAlignedArgb, extendedMouthPreservation,
+                originalPixelsScratch, null);
+    }
+
+    /** Video-only overload reusing both full-frame compositing buffers. */
+    public static Bitmap compose(
+            Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
+            int cropSize, int featherPixels, float[] targetLandmarks,
+            float[] targetLandmarks68, int[] targetAlignedArgb,
+            boolean extendedMouthPreservation, int[] originalPixelsScratch,
+            int[] composedPixelsScratch) {
+        if ( target == null || target.isRecycled()) {
             throw new IllegalArgumentException("A valid target bitmap is required.");
         }
         if (generatedNchwRgb == null || generatedNchwRgb.length != 3 * cropSize * cropSize) {
@@ -122,7 +135,10 @@ public final class FaceFusionPasteBack {
         int width = target.getWidth();
         int height = target.getHeight();
         int pixelCount = Math.multiplyExact(width, height);
-        int[] base = new int[pixelCount];
+        int[] base = composedPixelsScratch != null
+                && composedPixelsScratch.length == pixelCount
+                && composedPixelsScratch != originalPixelsScratch
+                ? composedPixelsScratch : new int[pixelCount];
         target.getPixels(base, 0, width, 0, 0, width, height);
         int[] original = null;
         if (targetLandmarks != null) {
