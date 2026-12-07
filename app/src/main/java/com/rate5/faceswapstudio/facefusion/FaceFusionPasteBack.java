@@ -55,6 +55,17 @@ public final class FaceFusionPasteBack {
             Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
             int cropSize, int featherPixels, float[] targetLandmarks,
             float[] targetLandmarks68, int[] targetAlignedArgb) {
+        return compose(target, generatedNchwRgb, sourceToCrop, cropSize,
+                featherPixels, targetLandmarks, targetLandmarks68,
+                targetAlignedArgb, false);
+    }
+
+    /** Video-only option for a modest lower-lip/tongue preservation extension. */
+    public static Bitmap compose(
+            Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
+            int cropSize, int featherPixels, float[] targetLandmarks,
+            float[] targetLandmarks68, int[] targetAlignedArgb,
+            boolean extendedMouthPreservation) {
         if (target == null || target.isRecycled()) {
             throw new IllegalArgumentException("A valid target bitmap is required.");
         }
@@ -139,7 +150,7 @@ public final class FaceFusionPasteBack {
             // Preserve the target's live mouth region using the actual MediaPipe
             // lip contour. The SCRFD five-point ellipse was too small to retain
             // a protruding tongue or food crossing the lips during licking/eating.
-            preserveTargetMouthMesh(base, original, width, height, targetLandmarks68);
+            preserveTargetMouthMesh(base, original, width, height, targetLandmarks68, extendedMouthPreservation);
         } else if (targetLandmarks != null) {
             preserveTargetMouth(base, original, width, height, targetLandmarks);
         }
@@ -157,7 +168,7 @@ public final class FaceFusionPasteBack {
      * generated identity. Coordinates are in the original target frame.
      */
     private static void preserveTargetMouthMesh(int[] composed, int[] original,
-            int width, int height, float[] mesh) {
+            int width, int height, float[] mesh, boolean extendedPreservation) {
         if (mesh == null || mesh.length != 478 * 2) return;
 
         // Inner-lip landmarks describe the opening. Validate every coordinate
@@ -179,16 +190,19 @@ public final class FaceFusionPasteBack {
         // Closed-mouth frames should retain the swapped person's lips.
         if (mouthGap < mouthWidth * 0.035) return;
 
-        // The old mask was only about 7.5% of mouth width tall in many frames.
-        // That protected the dark mouth opening but often missed a tongue that
-        // protruded below the lower lip during licking/eating. Grow the mask
-        // with the measured opening, add a small lower-lip extension, and cap
-        // the size so the target's surrounding lower-face skin is not restored.
+        // Keep the original still-image mask unchanged. Video may opt into a
+        // slightly taller mask so a protruding tongue is less likely to be
+        // painted over, while the cap limits restoration of surrounding skin.
         double centerX = (leftX + rightX) * 0.5;
-        double centerY = (upperY + lowerY) * 0.5 + mouthWidth * 0.045;
-        double radiusX = mouthWidth * 0.49;
-        double radiusY = Math.max(mouthGap * 1.12, mouthWidth * 0.13);
-        radiusY = Math.min(radiusY, mouthWidth * 0.24);
+        double centerY = (upperY + lowerY) * 0.5;
+        double radiusX = mouthWidth * 0.43;
+        double radiusY = Math.max(mouthGap * 0.78, mouthWidth * 0.075);
+        if (extendedPreservation) {
+            centerY += mouthWidth * 0.045;
+            radiusX = mouthWidth * 0.49;
+            radiusY = Math.min(Math.max(mouthGap * 1.12, mouthWidth * 0.13),
+                    mouthWidth * 0.24);
+        }
 
         int x1 = clamp((int) Math.floor(centerX - radiusX - 2), 0, width);
         int y1 = clamp((int) Math.floor(centerY - radiusY - 2), 0, height);
