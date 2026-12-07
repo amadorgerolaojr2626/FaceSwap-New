@@ -16,12 +16,22 @@ public final class FaceFusionBitmapWarper {
 
     public static int[] warpToArgbPixels(
             Bitmap source, float[] landmarksXY, FaceLandmarkAlignment.Template template) {
+        return warpToArgbPixels(source, landmarksXY, template, null);
+    }
+
+    /** Video overload using caller-owned pixel storage when dimensions match. */
+    public static int[] warpToArgbPixels(
+            Bitmap source, float[] landmarksXY, FaceLandmarkAlignment.Template template,
+            int[] sourcePixelsScratch) {
         if (source == null || source.isRecycled()) {
             throw new IllegalArgumentException("A valid source bitmap is required.");
         }
         int sourceWidth = source.getWidth();
         int sourceHeight = source.getHeight();
-        int[] sourcePixels = new int[sourceWidth * sourceHeight];
+        int requiredPixels = sourceWidth * sourceHeight;
+        int[] sourcePixels = sourcePixelsScratch != null
+                && sourcePixelsScratch.length == requiredPixels
+                ? sourcePixelsScratch : new int[requiredPixels];
         source.getPixels(sourcePixels, 0, sourceWidth, 0, 0, sourceWidth, sourceHeight);
 
         double[] matrix = FaceLandmarkAlignment.estimateSimilarityTransformRansac(landmarksXY, template);
