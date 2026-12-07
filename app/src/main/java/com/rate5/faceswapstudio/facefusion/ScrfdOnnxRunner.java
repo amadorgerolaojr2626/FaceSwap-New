@@ -9,10 +9,8 @@ import ai.onnxruntime.TensorInfo;
 
 import java.lang.reflect.Array;
 import java.nio.FloatBuffer;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /** ONNX Runtime runner for FaceFusion's nine-output SCRFD detector. */
@@ -143,21 +141,37 @@ public final class ScrfdOnnxRunner implements AutoCloseable {
         if (value == null || !value.getClass().isArray()) {
             throw new IllegalArgumentException("SCRFD returned a non-array tensor value.");
         }
-        List<Float> values = new ArrayList<>();
-        append(value, values);
-        float[] flattened = new float[values.size()];
-        for (int i = 0; i < values.size(); i++) flattened[i] = values.get(i);
+        float[] flattened = new float[countFloatValues(value)];
+        fillFloatValues(value, flattened, new int[]{0});
         return flattened;
     }
 
-    private static void append(Object array, List<Float> output) {
+    // Flatten ONNX's nested float arrays without boxing every value into Float
+    // objects and growing an ArrayList on each video frame.
+    private static int countFloatValues(Object array) {
+        int count = 0;
         int length = Array.getLength(array);
         for (int i = 0; i < length; i++) {
             Object item = Array.get(array, i);
             if (item instanceof Float) {
-                output.add((Float) item);
+                count++;
             } else if (item != null && item.getClass().isArray()) {
-                append(item, output);
+                count = Math.addExact(count, countFloatValues(item));
+            } else {
+                throw new IllegalArgumentException("SCRFD returned an unsupported tensor element type.");
+            }
+        }
+        return count;
+    }
+
+    private static void fillFloatValues(Object array, float[] output, int[] index) {
+        int length = Array.getLength(array);
+        for (int i = 0; i < length; i++) {
+            Object item = Array.get(array, i);
+            if (item instanceof Float) {
+                output[index[0]++] = (Float) item;
+            } else if (item != null && item.getClass().isArray()) {
+                fillFloatValues(item, output, index);
             } else {
                 throw new IllegalArgumentException("SCRFD returned an unsupported tensor element type.");
             }
