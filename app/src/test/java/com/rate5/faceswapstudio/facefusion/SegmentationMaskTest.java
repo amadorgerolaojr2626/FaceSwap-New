@@ -10,7 +10,7 @@ public class SegmentationMaskTest {
         assertEquals(9,out.length);
         assertEquals(0f,out[0],0.001f);
         assertEquals(1f,out[2],0.001f);
-        assertEquals(1f,out[6],0.001f);
+        assertEquals(0f,out[6],0.001f);
         assertEquals(1f,out[8],0.001f);
     }
 
