@@ -24,6 +24,32 @@ public final class VideoMp4Exporter {
     private static final int MAX_EDGE = 720;
     private static final String MIME = "video/avc";
 
+    // Precomputed channel contributions keep the per-pixel YUV conversion
+    // mathematically identical while avoiding repeated floating-point multiplies.
+    private static final double[] Y_R = new double[256];
+    private static final double[] Y_G = new double[256];
+    private static final double[] Y_B = new double[256];
+    private static final double[] U_R = new double[256];
+    private static final double[] U_G = new double[256];
+    private static final double[] U_B = new double[256];
+    private static final double[] V_R = new double[256];
+    private static final double[] V_G = new double[256];
+    private static final double[] V_B = new double[256];
+
+    static {
+        for (int i = 0; i < 256; i++) {
+            Y_R[i] = 0.299 * i;
+            Y_G[i] = 0.587 * i;
+            Y_B[i] = 0.114 * i;
+            U_R[i] = -0.169 * i;
+            U_G[i] = -0.331 * i;
+            U_B[i] = 0.5 * i;
+            V_R[i] = 0.5 * i;
+            V_G[i] = -0.419 * i;
+            V_B[i] = -0.081 * i;
+        }
+    }
+
     private VideoMp4Exporter() { }
 
     public interface ProgressListener {
@@ -415,7 +441,7 @@ public final class VideoMp4Exporter {
             for (int x = 0; x < width; x++) {
                 int color = pixels[y * width + x];
                 int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
-                int yy = clamp((int) (0.299 * r + 0.587 * g + 0.114 * b));
+                int yy = clamp((int) (Y_R[r] + Y_G[g] + Y_B[b]));
                 yBuffer.put(y * yRow + x * yPixel, (byte) yy);
             }
         }
@@ -430,8 +456,8 @@ public final class VideoMp4Exporter {
                     count++;
                 }
                 int r = rSum / count, g = gSum / count, b = bSum / count;
-                int u = clamp((int) (-0.169 * r - 0.331 * g + 0.5 * b + 128));
-                int v = clamp((int) (0.5 * r - 0.419 * g - 0.081 * b + 128));
+                int u = clamp((int) (U_R[r] + U_G[g] + U_B[b] + 128));
+                int v = clamp((int) (V_R[r] + V_G[g] + V_B[b] + 128));
                 int cx = x / 2, cy = y / 2;
                 uBuffer.put(cy * uRow + cx * uPixel, (byte) u);
                 vBuffer.put(cy * vRow + cx * vPixel, (byte) v);
