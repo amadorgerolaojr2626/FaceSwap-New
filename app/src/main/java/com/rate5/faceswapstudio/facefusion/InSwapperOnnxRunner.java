@@ -35,7 +35,9 @@ public final class InSwapperOnnxRunner implements AutoCloseable {
 
     private final OrtEnvironment environment;
     private final OrtSession session;
-    private final String outputName;\n    private final float[] videoOutputScratch =\n            new float[CROP_CHANNELS * CROP_SIZE * CROP_SIZE];
+    private final String outputName;
+    private final float[] videoOutputScratch =
+            new float[CROP_CHANNELS * CROP_SIZE * CROP_SIZE];
 
     public InSwapperOnnxRunner(String modelPath) throws Exception {
         if (modelPath == null || modelPath.trim().isEmpty()) {
