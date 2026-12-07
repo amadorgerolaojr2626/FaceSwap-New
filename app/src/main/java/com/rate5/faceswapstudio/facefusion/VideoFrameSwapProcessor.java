@@ -105,6 +105,10 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         if (frame == null || sourceImage == null || sourceFace == null) {
             throw new IllegalArgumentException("Frame and selected source face are required.");
         }
+        int requiredPixels = Math.multiplyExact(frame.getWidth(), frame.getHeight());
+        if (framePixelScratch == null || framePixelScratch.length != requiredPixels) {
+            framePixelScratch = new int[requiredPixels];
+        }
         List<ScrfdOutputDecoder.Detection> faces = detector.detect(frame, 0.5f);
         ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
         if (targetFace == null) return null;
