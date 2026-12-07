@@ -32,6 +32,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private int[] composedPixelScratch;
     private int[] mouthOriginalPixelScratch;
     private int[] mouthSwappedPixelScratch;
+    private final double[] mouthMaskXScratch = new double[20];
+    private final double[] mouthMaskYScratch = new double[20];
     // Reused 128x128 RGB crop outputs for video color matching and detail enhancement.
     private float[] colorMatchScratch;
     private float[] sharpenScratch;
@@ -234,13 +236,22 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             result.getPixels(mouthSwappedPixelScratch, 0, frame.getWidth(),
                     0, 0, frame.getWidth(), frame.getHeight());
             MouthPreservationMask.apply(mouthSwappedPixelScratch, mouthOriginalPixelScratch,
-                    frame.getWidth(), frame.getHeight(), mouthMeshForFrame, true);
-            Bitmap mouthPreserved = Bitmap.createBitmap(frame.getWidth(),
-                    frame.getHeight(), Bitmap.Config.ARGB_8888);
-            mouthPreserved.setPixels(mouthSwappedPixelScratch, 0, frame.getWidth(),
-                    0, 0, frame.getWidth(), frame.getHeight());
-            if (result != frame && !result.isRecycled()) result.recycle();
-            result = mouthPreserved;
+                    frame.getWidth(), frame.getHeight(), mouthMeshForFrame, true,
+                    mouthMaskXScratch, mouthMaskYScratch);
+            // The compositor returns a mutable frame-sized bitmap. Write the
+            // preserved pixels back into it instead of allocating another full
+            // frame bitmap on every video frame.
+            if (result == frame || result.isRecycled() || !result.isMutable()) {
+                Bitmap mouthPreserved = Bitmap.createBitmap(frame.getWidth(),
+                        frame.getHeight(), Bitmap.Config.ARGB_8888);
+                mouthPreserved.setPixels(mouthSwappedPixelScratch, 0, frame.getWidth(),
+                        0, 0, frame.getWidth(), frame.getHeight());
+                if (result != frame && !result.isRecycled()) result.recycle();
+                result = mouthPreserved;
+            } else {
+                result.setPixels(mouthSwappedPixelScratch, 0, frame.getWidth(),
+                        0, 0, frame.getWidth(), frame.getHeight());
+            }
         }
         if (handOcclusionDetector != null) {
             float[] handMask = handOcclusionDetector.detectMask(frame);
