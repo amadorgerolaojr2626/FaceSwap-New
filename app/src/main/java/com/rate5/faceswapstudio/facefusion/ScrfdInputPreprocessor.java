@@ -1,5 +1,7 @@
 package com.rate5.faceswapstudio.facefusion;
 
+import java.util.Arrays;
+
 /**
  * FaceFusion SCRFD detector tensor preparation.
  *
@@ -26,6 +28,11 @@ public final class ScrfdInputPreprocessor {
 
         int planeSize = detectorWidth * detectorHeight;
         float[] tensor = new float[3 * planeSize];
+        float normalizedBlack = -127.5f / 128.0f;
+        Arrays.fill(tensor, 0, planeSize, normalizedBlack);
+        Arrays.fill(tensor, planeSize, 2 * planeSize, normalizedBlack);
+        Arrays.fill(tensor, 2 * planeSize, 3 * planeSize, normalizedBlack);
+
         for (int y = 0; y < resizedHeight; y++) {
             for (int x = 0; x < resizedWidth; x++) {
                 int argb = resizedArgb[y * resizedWidth + x];
@@ -36,18 +43,6 @@ public final class ScrfdInputPreprocessor {
                 tensor[pixel] = (red - 127.5f) / 128.0f;
                 tensor[planeSize + pixel] = (green - 127.5f) / 128.0f;
                 tensor[2 * planeSize + pixel] = (blue - 127.5f) / 128.0f;
-            }
-        }
-        // Remaining padded pixels stay zero, matching FaceFusion's zero padding
-        // before normalization? FaceFusion pads with zeros then normalizes the
-        // entire tensor, so padded pixels must become -127.5/128.
-        for (int y = 0; y < detectorHeight; y++) {
-            for (int x = 0; x < detectorWidth; x++) {
-                if (x < resizedWidth && y < resizedHeight) continue;
-                int pixel = y * detectorWidth + x;
-                tensor[pixel] = -127.5f / 128.0f;
-                tensor[planeSize + pixel] = -127.5f / 128.0f;
-                tensor[2 * planeSize + pixel] = -127.5f / 128.0f;
             }
         }
         return tensor;
