@@ -61,12 +61,28 @@ public final class ArcFaceOnnxRunner implements AutoCloseable {
 
     /** Runs ArcFace on one aligned crop and returns its normalized 512-D embedding. */
     public synchronized float[] run(float[] alignedCropNchw) throws Exception {
+        return runInternal(alignedCropNchw, true);
+    }
+
+    /**
+     * Trusted video fast path. ArcFaceEmbeddingPreprocessor creates this tensor
+     * directly from 8-bit ARGB channels, so every value is finite by construction.
+     * Keep run() validating inputs supplied by general callers.
+     */
+    synchronized float[] runPreprocessed(float[] alignedCropNchw) throws Exception {
+        return runInternal(alignedCropNchw, false);
+    }
+
+    private float[] runInternal(float[] alignedCropNchw, boolean validateFiniteValues)
+            throws Exception {
         if (alignedCropNchw == null || alignedCropNchw.length != 3 * 112 * 112) {
             throw new IllegalArgumentException("ArcFace input must contain exactly 3 x 112 x 112 floats.");
         }
-        for (float value : alignedCropNchw) {
-            if (Float.isNaN(value) || Float.isInfinite(value)) {
-                throw new IllegalArgumentException("ArcFace input contains a non-finite value.");
+        if (validateFiniteValues) {
+            for (float value : alignedCropNchw) {
+                if (Float.isNaN(value) || Float.isInfinite(value)) {
+                    throw new IllegalArgumentException("ArcFace input contains a non-finite value.");
+                }
             }
         }
 
