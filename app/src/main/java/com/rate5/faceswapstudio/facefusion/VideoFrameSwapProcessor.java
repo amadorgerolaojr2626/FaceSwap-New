@@ -19,6 +19,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final TwoDfan4OnnxRunner landmarker;
     private final MediaPipeFaceMeshLandmarker meshLandmarker;
     private final MediaPipeHandOcclusionDetector handOcclusionDetector;
+    private final TemporalFaceMeshTracker mouthMeshTracker = new TemporalFaceMeshTracker();
     private final float[] emap;
     private final float weight;
     private final int featherPixels;
@@ -155,7 +156,10 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         }
         List<ScrfdOutputDecoder.Detection> faces = detector.detect(frame, 0.5f);
         ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
-        if (targetFace == null) return null;
+        if (targetFace == null) {
+            mouthMeshTracker.reset();
+            return null;
+        }
 
         Bitmap result;
         float[] mouthMeshForFrame = null;
@@ -186,7 +190,10 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             if (targetMesh.landmarkCount != 478) {
                 throw new IllegalStateException("MediaPipe did not return 478 target landmarks.");
             }
-            mouthMeshForFrame = targetMesh.pointsXY;
+            // Keep the raw mesh for INSwapper alignment, but stabilize the
+            // preservation contour to reduce mouth-mask shimmer across frames.
+            mouthMeshForFrame = mouthMeshTracker.update(targetMesh.pointsXY,
+                    frame.getWidth(), frame.getHeight());
             result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMeshForVideo(
                     sourceImage, sourceFace, cachedSourceMesh478, cachedSourceEmbedding,
                     frame, targetFace, targetMesh.pointsXY, arcFace, swapper, emap,
