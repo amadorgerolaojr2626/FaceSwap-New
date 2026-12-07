@@ -106,19 +106,19 @@ public final class FaceFusionPasteBack {
         target.getPixels(base, 0, width, 0, 0, width, height);
         int[] original = targetLandmarks != null ? base.clone() : null;
 
-        // Inverse-transform crop corners to find the smallest affected target region.
-        double[][] corners = {
-                inverse(0, 0, a, b, c, d, tx, ty, determinant),
-                inverse(cropSize, 0, a, b, c, d, tx, ty, determinant),
-                inverse(0, cropSize, a, b, c, d, tx, ty, determinant),
-                inverse(cropSize, cropSize, a, b, c, d, tx, ty, determinant)
-        };
-        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
-        for (double[] point : corners) {
-            minX = Math.min(minX, point[0]); minY = Math.min(minY, point[1]);
-            maxX = Math.max(maxX, point[0]); maxY = Math.max(maxY, point[1]);
-        }
+        // Inverse-transform crop corners without allocating temporary point arrays.
+        double p00x = (-d * tx + b * ty) / determinant;
+        double p00y = (c * tx - a * ty) / determinant;
+        double p10x = (d * (cropSize - tx) + b * ty) / determinant;
+        double p10y = (-c * (cropSize - tx) - a * ty) / determinant;
+        double p01x = (-d * tx - b * (cropSize - ty)) / determinant;
+        double p01y = (c * tx + a * (cropSize - ty)) / determinant;
+        double p11x = (d * (cropSize - tx) - b * (cropSize - ty)) / determinant;
+        double p11y = (-c * (cropSize - tx) + a * (cropSize - ty)) / determinant;
+        double minX = Math.min(Math.min(p00x, p10x), Math.min(p01x, p11x));
+        double minY = Math.min(Math.min(p00y, p10y), Math.min(p01y, p11y));
+        double maxX = Math.max(Math.max(p00x, p10x), Math.max(p01x, p11x));
+        double maxY = Math.max(Math.max(p00y, p10y), Math.max(p01y, p11y));
         int x1 = clamp((int) Math.floor(minX), 0, width);
         int y1 = clamp((int) Math.floor(minY), 0, height);
         int x2 = clamp((int) Math.ceil(maxX), 0, width);
@@ -651,15 +651,6 @@ public final class FaceFusionPasteBack {
         return Math.max(0.0, Math.min(1.0, value));
     }
 
-    private static double[] inverse(double x, double y,
-            double a, double b, double c, double d,
-            double tx, double ty, double determinant) {
-        double px = x - tx, py = y - ty;
-        return new double[] {
-                (d * px - b * py) / determinant,
-                (-c * px + a * py) / determinant
-        };
-    }
 
     private static int blend(int original, int generated, double alpha) {
         int r = mix((original >>> 16) & 255, (generated >>> 16) & 255, alpha);
