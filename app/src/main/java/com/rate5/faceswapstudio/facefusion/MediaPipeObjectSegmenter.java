@@ -130,9 +130,6 @@ public final class MediaPipeObjectSegmenter implements AutoCloseable {
             int right = clamp((int) (faceBox[2] + faceWidth * 0.85f), 0, width - 1);
             int top = clamp((int) (faceBox[1] - faceHeight * 0.85f), 0, height - 1);
             int bottom = clamp((int) (faceBox[3] + faceHeight * 0.85f), 0, height - 1);
-            int roiWidth = Math.max(1, right - left + 1);
-            int roiHeight = Math.max(1, bottom - top + 1);
-
             for (int y = top; y <= bottom; y++) {
                 int my = Math.min(maskHeight - 1,
                         Math.max(0, (int) ((long) y * maskHeight / height)));
