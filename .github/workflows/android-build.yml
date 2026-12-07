@@ -1,3 +1,4 @@
+# Re-run the Android build after the Java compile fix.
 name: Android debug build
 
 on:
