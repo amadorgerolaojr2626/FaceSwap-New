@@ -145,6 +145,12 @@ public final class FaceFusionPasteBack {
                 ? sharpenFacialDetails(colorMatchedRgb, cropSize, targetLandmarks68,
                         a, b, tx, c, d, ty, sharpenScratch)
                 : colorMatchedRgb;
+        // Reintroduce a restrained amount of the target's real high-frequency
+        // skin detail (pores/fine texture) without copying its facial structure.
+        // This runs in-place, so the video path keeps reusing its existing buffers.
+        if (targetAlignedArgb != null) {
+            transferNaturalSkinTexture(eyeEnhancedRgb, targetAlignedArgb, cropSize);
+        }
 
         int width = target.getWidth();
         int height = target.getHeight();
@@ -644,6 +650,60 @@ public final class FaceFusionPasteBack {
             out[ch * plane + i] = (float)Math.max(0.0, Math.min(1.0, adjusted));
         }
         return out;
+    }
+
+    /**
+     * Adds only high-frequency luminance/chroma residuals from the aligned
+     * target skin to the generated identity. The broad facial color and shape
+     * remain generated; only subtle local texture is borrowed from the target.
+     * Eye, brow, nose, and mouth zones are intentionally excluded.
+     */
+    private static void transferNaturalSkinTexture(float[] generated, int[] reference, int size) {
+        if (generated == null || reference == null || size < 8
+                || generated.length != 3 * size * size
+                || reference.length != size * size) return;
+        int plane = size * size;
+        final double strength = 0.20;
+        for (int y = 2; y < size - 2; y++) {
+            double ny = (y + 0.5) / size;
+            for (int x = 2; x < size - 2; x++) {
+                double nx = (x + 0.5) / size;
+                // Soft skin-only patches: cheeks and forehead.
+                double left = ellipse(nx, ny, 0.31, 0.62, 0.105, 0.13);
+                double right = ellipse(nx, ny, 0.69, 0.62, 0.105, 0.13);
+                double forehead = ellipse(nx, ny, 0.50, 0.30, 0.13, 0.075);
+                double gate = Math.max(left, Math.max(right, forehead));
+                if (gate <= 0.0) continue;
+                int index = y * size + x;
+                int center = reference[index];
+                int[] shifts = {16, 8, 0};
+                for (int channel = 0; channel < 3; channel++) {
+                    int shift = shifts[channel];
+                    double sum = 0.0;
+                    // 3x3 Gaussian low-pass; the difference is fine texture only.
+                    for (int ky = -1; ky <= 1; ky++) {
+                        for (int kx = -1; kx <= 1; kx++) {
+                            int pixel = reference[(y + ky) * size + x + kx];
+                            double weight = (kx == 0 ? 2.0 : 1.0)
+                                    * (ky == 0 ? 2.0 : 1.0);
+                            sum += ((pixel >>> shift) & 255) * weight;
+                        }
+                    }
+                    double low = sum / 16.0;
+                    double detail = (((center >>> shift) & 255) - low) / 255.0;
+                    int offset = channel * plane + index;
+                    double value = generated[offset] + detail * strength * gate;
+                    generated[offset] = (float) Math.max(0.0, Math.min(1.0, value));
+                }
+            }
+        }
+    }
+
+    private static double ellipse(double x, double y, double cx, double cy,
+            double rx, double ry) {
+        double dx = (x - cx) / rx, dy = (y - cy) / ry;
+        double distance = Math.sqrt(dx * dx + dy * dy);
+        return 1.0 - smoothstep(0.72, 1.0, distance);
     }
 
     private static double[] average(float[] points, int start, int end) {
