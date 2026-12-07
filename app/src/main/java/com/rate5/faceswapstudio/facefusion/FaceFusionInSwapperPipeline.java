@@ -20,12 +20,12 @@ public final class FaceFusionInSwapperPipeline {
 
     /** Video path: reuses the source embedding while recalculating target embedding per frame. */
     public static Bitmap swapSelectedTargetFaceAndComposite(
-            Bitmap source, ScrfdOutputDecoder.Detection sf, float[] sourceEmbedding,
+            Bitmap source, float[] sourceFivePoints, float[] sourceEmbedding,
             Bitmap target, ScrfdOutputDecoder.Detection tf,
             ArcFaceOnnxRunner arc, InSwapperOnnxRunner swap,
             float[] emap, float weight, int feather) throws Exception {
         float[] generated = swapSelectedTargetFace(
-                source, sf.landmarks, sourceEmbedding, target, tf.landmarks,
+                source, sourceFivePoints, sourceEmbedding, target, tf.landmarks,
                 arc, swap, emap, weight);
         double[] transform = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
                 tf.landmarks, FaceLandmarkAlignment.Template.ARCFACE_128);
