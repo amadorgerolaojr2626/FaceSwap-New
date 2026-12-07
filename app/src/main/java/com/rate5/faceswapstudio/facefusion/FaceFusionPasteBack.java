@@ -532,15 +532,27 @@ public final class FaceFusionPasteBack {
         double[] left = mapPoint(eyeA[0], eyeA[1], a, b, tx, c, d, ty);
         double[] right = mapPoint(eyeB[0], eyeB[1], a, b, tx, c, d, ty);
         double[] nosePoint = mapPoint(points[2], points[3], a, b, tx, c, d, ty);
+        // Add restrained detail recovery to the upper forehead and both cheeks.
+        // These are local high-frequency lifts only; they do not move landmarks,
+        // alter the ArcFace crop template, or synthesize missing model detail.
+        double[] forehead = mapPoint(points[10 * 2], points[10 * 2 + 1],
+                a, b, tx, c, d, ty);
+        double[] leftCheek = mapPoint(points[50 * 2], points[50 * 2 + 1],
+                a, b, tx, c, d, ty);
+        double[] rightCheek = mapPoint(points[280 * 2], points[280 * 2 + 1],
+                a, b, tx, c, d, ty);
         double eyeDistance = distance(left, right);
         if (!Double.isFinite(eyeDistance) || eyeDistance < 8.0) return chw;
         double rx = Math.max(3.0, Math.min(10.0, eyeDistance * 0.24));
         double ry = Math.max(2.0, Math.min(6.0, eyeDistance * 0.14));
         double nrx = Math.max(2.5, Math.min(6.0, eyeDistance * 0.15));
         double nry = Math.max(4.0, Math.min(10.0, eyeDistance * 0.25));
-        double[][] centers = {left, right, nosePoint};
-        double[] radiiX = {rx, rx, nrx}, radiiY = {ry, ry, nry};
-        double[] strengths = {0.48, 0.48, 0.30};
+        double broadRadius = Math.max(4.0, Math.min(9.0, eyeDistance * 0.22));
+        double[][] centers = {left, right, nosePoint, forehead, leftCheek, rightCheek};
+        double[] radiiX = {rx, rx, nrx, broadRadius, broadRadius, broadRadius};
+        double[] radiiY = {ry, ry, nry, broadRadius * 0.72,
+                broadRadius * 0.82, broadRadius * 0.82};
+        double[] strengths = {0.48, 0.48, 0.30, 0.10, 0.08, 0.08};
         int plane = size * size;
         float[] result = outputScratch != null && outputScratch.length == chw.length
                 && outputScratch != chw ? outputScratch : new float[chw.length];
