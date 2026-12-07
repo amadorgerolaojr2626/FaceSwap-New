@@ -2,8 +2,6 @@ package com.rate5.faceswapstudio.facefusion;
 
 import android.graphics.Bitmap;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -17,11 +15,17 @@ public final class ScrfdFaceDetector implements AutoCloseable {
     private final int detectorWidth;
     private final int detectorHeight;
     private final ScrfdOnnxRunner runner;
+    // detect() is synchronized, so these scratch arrays are owned by one
+    // inference at a time and can safely be reused for every video frame.
+    private int[] pixelScratch;
+    private final float[] inputScratch;
 
     public ScrfdFaceDetector(String modelPath, int detectorWidth, int detectorHeight)
             throws Exception {
         this.detectorWidth = detectorWidth;
         this.detectorHeight = detectorHeight;
+        this.inputScratch = new float[Math.multiplyExact(3,
+                Math.multiplyExact(detectorWidth, detectorHeight))];
         this.runner = new ScrfdOnnxRunner(modelPath, detectorWidth, detectorHeight);
     }
 
@@ -51,12 +55,16 @@ public final class ScrfdFaceDetector implements AutoCloseable {
         }
 
         try {
-            int[] pixels = new int[resizedWidth * resizedHeight];
-            resized.getPixels(pixels, 0, resizedWidth,
+            int pixelCount = Math.multiplyExact(resizedWidth, resizedHeight);
+            if (pixelScratch == null || pixelScratch.length != pixelCount) {
+                pixelScratch = new int[pixelCount];
+            }
+            resized.getPixels(pixelScratch, 0, resizedWidth,
                     0, 0, resizedWidth, resizedHeight);
-            float[] input = ScrfdInputPreprocessor.prepareNchw(
-                    pixels, resizedWidth, resizedHeight, detectorWidth, detectorHeight);
-            float[][] outputs = runner.run(input);
+            ScrfdInputPreprocessor.prepareNchw(
+                    pixelScratch, resizedWidth, resizedHeight,
+                    detectorWidth, detectorHeight, inputScratch);
+            float[][] outputs = runner.run(inputScratch);
             return ScrfdOutputDecoder.decode(
                     outputs, originalWidth, originalHeight,
                     detectorWidth, detectorHeight,
