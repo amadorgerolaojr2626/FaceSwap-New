@@ -262,16 +262,27 @@ public final class FaceFusionPasteBack {
                     mouthWidth * 0.24);
         }
 
-        int x1 = clamp((int) Math.floor(centerX - radiusX - 2), 0, width);
-        int y1 = clamp((int) Math.floor(centerY - radiusY - 2), 0, height);
-        int x2 = clamp((int) Math.ceil(centerX + radiusX + 2), 0, width);
-        int y2 = clamp((int) Math.ceil(centerY + radiusY + 2), 0, height);
+        // Rotate the protection ellipse with the mouth-corner axis. An
+        // axis-aligned ellipse drifts across the lips when the head is tilted.
+        double angle = Math.atan2(rightY - leftY, rightX - leftX);
+        double cos = Math.cos(angle), sin = Math.sin(angle);
+        double extentX = Math.sqrt(radiusX * radiusX * cos * cos
+                + radiusY * radiusY * sin * sin);
+        double extentY = Math.sqrt(radiusX * radiusX * sin * sin
+                + radiusY * radiusY * cos * cos);
+        int x1 = clamp((int) Math.floor(centerX - extentX - 2), 0, width);
+        int y1 = clamp((int) Math.floor(centerY - extentY - 2), 0, height);
+        int x2 = clamp((int) Math.ceil(centerX + extentX + 2), 0, width);
+        int y2 = clamp((int) Math.ceil(centerY + extentY + 2), 0, height);
         double feather = Math.max(1.5, Math.min(radiusX, radiusY) * 0.24);
 
         for (int y = y1; y < y2; y++) {
             for (int x = x1; x < x2; x++) {
-                double nx = (x - centerX) / radiusX;
-                double ny = (y - centerY) / radiusY;
+                double dx = x - centerX, dy = y - centerY;
+                double localX = cos * dx + sin * dy;
+                double localY = -sin * dx + cos * dy;
+                double nx = localX / radiusX;
+                double ny = localY / radiusY;
                 double radial = Math.sqrt(nx * nx + ny * ny);
                 if (radial >= 1.0) continue;
                 double edge = (1.0 - radial) * Math.min(radiusX, radiusY);
