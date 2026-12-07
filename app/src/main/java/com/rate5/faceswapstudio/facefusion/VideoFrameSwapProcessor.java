@@ -25,6 +25,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private float[] cachedSourceEmbedding;
     private Bitmap cachedSourceImage;
     private ScrfdOutputDecoder.Detection cachedSourceFace;
+    // Reused only inside synchronized process(); returned crops own separate arrays.
+    private int[] framePixelScratch;
     private float anchorX, anchorY, anchorWidth, anchorHeight;
     private static final float TRACK_SMOOTHING = 0.28f;
     private boolean closed;
@@ -88,6 +90,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         }
         weight = faceSwapperWeight;
         this.featherPixels = featherPixels;
+        framePixelScratch = new int[firstFrame.getWidth() * firstFrame.getHeight()];
         anchorX = centerX(selectedFirstFrameFace) / firstFrame.getWidth();
         anchorY = centerY(selectedFirstFrameFace) / firstFrame.getHeight();
         anchorWidth = (selectedFirstFrameFace.box[2] - selectedFirstFrameFace.box[0])
@@ -137,7 +140,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMeshForVideo(
                     sourceImage, sourceFace, cachedSourceMesh478, cachedSourceEmbedding,
                     frame, targetFace, targetMesh.pointsXY, arcFace, swapper, emap,
-                    weight, featherPixels);
+                    weight, featherPixels, framePixelScratch);
         } else if (landmarker != null) {
             if (cachedSourceLandmarks68 == null || cachedSourceImage != sourceImage
                     || cachedSourceFace != sourceFace) {
