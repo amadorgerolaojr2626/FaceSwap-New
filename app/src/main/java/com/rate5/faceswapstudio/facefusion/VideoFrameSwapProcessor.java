@@ -30,6 +30,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     // Reused only inside synchronized process(); returned crops own separate arrays.
     private int[] framePixelScratch;
     private int[] composedPixelScratch;
+    private int[] mouthOriginalPixelScratch;
+    private int[] mouthSwappedPixelScratch;
     // Reused 128x128 RGB crop outputs for video color matching and detail enhancement.
     private float[] colorMatchScratch;
     private float[] sharpenScratch;
@@ -116,6 +118,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         int initialPixelCount = Math.multiplyExact(firstFrame.getWidth(), firstFrame.getHeight());
         framePixelScratch = new int[initialPixelCount];
         composedPixelScratch = new int[initialPixelCount];
+        mouthOriginalPixelScratch = new int[initialPixelCount];
+        mouthSwappedPixelScratch = new int[initialPixelCount];
         int cropFloatCount = 3 * 128 * 128;
         colorMatchScratch = new float[cropFloatCount];
         sharpenScratch = new float[cropFloatCount];
@@ -142,6 +146,10 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         }
         if (composedPixelScratch == null || composedPixelScratch.length != requiredPixels) {
             composedPixelScratch = new int[requiredPixels];
+        }
+        if (mouthOriginalPixelScratch == null || mouthOriginalPixelScratch.length != requiredPixels) {
+            mouthOriginalPixelScratch = new int[requiredPixels];
+            mouthSwappedPixelScratch = new int[requiredPixels];
         }
         List<ScrfdOutputDecoder.Detection> faces = detector.detect(frame, 0.5f);
         ScrfdOutputDecoder.Detection targetFace = chooseTrackedFace(faces, frame);
@@ -221,17 +229,15 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         // lip opening from being replaced by the source identity. The optional
         // lower extension is conservative and is not semantic tongue tracking.
         if (mouthMeshForFrame != null) {
-            int[] originalPixels = new int[requiredPixels];
-            int[] swappedPixels = new int[requiredPixels];
-            frame.getPixels(originalPixels, 0, frame.getWidth(),
+            frame.getPixels(mouthOriginalPixelScratch, 0, frame.getWidth(),
                     0, 0, frame.getWidth(), frame.getHeight());
-            result.getPixels(swappedPixels, 0, frame.getWidth(),
+            result.getPixels(mouthSwappedPixelScratch, 0, frame.getWidth(),
                     0, 0, frame.getWidth(), frame.getHeight());
-            MouthPreservationMask.apply(swappedPixels, originalPixels,
+            MouthPreservationMask.apply(mouthSwappedPixelScratch, mouthOriginalPixelScratch,
                     frame.getWidth(), frame.getHeight(), mouthMeshForFrame, true);
             Bitmap mouthPreserved = Bitmap.createBitmap(frame.getWidth(),
                     frame.getHeight(), Bitmap.Config.ARGB_8888);
-            mouthPreserved.setPixels(swappedPixels, 0, frame.getWidth(),
+            mouthPreserved.setPixels(mouthSwappedPixelScratch, 0, frame.getWidth(),
                     0, 0, frame.getWidth(), frame.getHeight());
             if (result != frame && !result.isRecycled()) result.recycle();
             result = mouthPreserved;
