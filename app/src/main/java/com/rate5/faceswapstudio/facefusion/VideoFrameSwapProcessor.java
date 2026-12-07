@@ -31,6 +31,9 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     // Reused 128x128 RGB crop outputs for video color matching and detail enhancement.
     private float[] colorMatchScratch;
     private float[] sharpenScratch;
+    private int[] target112Scratch;
+    private int[] target128Scratch;
+    private int[] targetAlignedScratch;
     private float anchorX, anchorY, anchorWidth, anchorHeight;
     private static final float TRACK_SMOOTHING = 0.28f;
     private boolean closed;
@@ -100,6 +103,9 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         int cropFloatCount = 3 * 128 * 128;
         colorMatchScratch = new float[cropFloatCount];
         sharpenScratch = new float[cropFloatCount];
+        target112Scratch = new int[112 * 112];
+        target128Scratch = new int[128 * 128];
+        targetAlignedScratch = new int[128 * 128];
         anchorX = centerX(selectedFirstFrameFace) / firstFrame.getWidth();
         anchorY = centerY(selectedFirstFrameFace) / firstFrame.getHeight();
         anchorWidth = (selectedFirstFrameFace.box[2] - selectedFirstFrameFace.box[0])
@@ -157,7 +163,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                     sourceImage, sourceFace, cachedSourceMesh478, cachedSourceEmbedding,
                     frame, targetFace, targetMesh.pointsXY, arcFace, swapper, emap,
                     weight, featherPixels, framePixelScratch, composedPixelScratch,
-                    colorMatchScratch, sharpenScratch);
+                    colorMatchScratch, sharpenScratch, target112Scratch,
+                    target128Scratch, targetAlignedScratch);
         } else if (landmarker != null) {
             if (cachedSourceLandmarks68 == null || cachedSourceImage != sourceImage
                     || cachedSourceFace != sourceFace) {
