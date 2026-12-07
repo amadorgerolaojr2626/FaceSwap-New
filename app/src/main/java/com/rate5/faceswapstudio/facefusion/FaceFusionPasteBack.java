@@ -160,9 +160,8 @@ public final class FaceFusionPasteBack {
             int width, int height, float[] mesh) {
         if (mesh == null || mesh.length != 478 * 2) return;
 
-        // Use the inner-lip contour rather than the outer lip corners. This
-        // protects dark mouth interior / visible tongue detail while allowing
-        // the generated source identity to replace the target's outer lips.
+        // Inner-lip landmarks describe the opening. Validate every coordinate
+        // before using it so a bad mesh cannot create an oversized restore mask.
         int[] ids = {78, 308, 13, 14};
         for (int id : ids) {
             if (!Float.isFinite(mesh[id * 2]) || !Float.isFinite(mesh[id * 2 + 1])) return;
@@ -177,14 +176,20 @@ public final class FaceFusionPasteBack {
         if (!Double.isFinite(mouthWidth) || !Double.isFinite(mouthGap)
                 || mouthWidth < 3.0) return;
 
-        // A closed mouth has no interior to restore. Avoid creating a target-
-        // colored oval over the source person's lips in normal speech frames.
+        // Closed-mouth frames should retain the swapped person's lips.
         if (mouthGap < mouthWidth * 0.035) return;
 
+        // The old mask was only about 7.5% of mouth width tall in many frames.
+        // That protected the dark mouth opening but often missed a tongue that
+        // protruded below the lower lip during licking/eating. Grow the mask
+        // with the measured opening, add a small lower-lip extension, and cap
+        // the size so the target's surrounding lower-face skin is not restored.
         double centerX = (leftX + rightX) * 0.5;
-        double centerY = (upperY + lowerY) * 0.5;
-        double radiusX = mouthWidth * 0.43;
-        double radiusY = Math.max(mouthGap * 0.78, mouthWidth * 0.075);
+        double centerY = (upperY + lowerY) * 0.5 + mouthWidth * 0.045;
+        double radiusX = mouthWidth * 0.49;
+        double radiusY = Math.max(mouthGap * 1.12, mouthWidth * 0.13);
+        radiusY = Math.min(radiusY, mouthWidth * 0.24);
+
         int x1 = clamp((int) Math.floor(centerX - radiusX - 2), 0, width);
         int y1 = clamp((int) Math.floor(centerY - radiusY - 2), 0, height);
         int x2 = clamp((int) Math.ceil(centerX + radiusX + 2), 0, width);
