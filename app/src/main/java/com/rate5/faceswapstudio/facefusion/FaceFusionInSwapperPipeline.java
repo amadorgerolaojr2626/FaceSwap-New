@@ -59,7 +59,7 @@ public final class FaceFusionInSwapperPipeline {
   }
   int[] target112 = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
           FaceLandmarkAlignment.Template.ARCFACE_112_V2);
-  float[] targetEmbedding = arc.run(ArcFaceEmbeddingPreprocessor.prepareNchwRgb(target112));
+  float[] targetEmbedding = arc.runPreprocessed(ArcFaceEmbeddingPreprocessor.prepareNchwRgb(target112));
   float[] projected = InSwapperEmbeddingPreprocessor.prepareSourceEmbedding(sourceEmbedding, emap);
   float[] balanced = InSwapperEmbeddingPreprocessor.balanceSourceEmbedding(projected, targetEmbedding, weight);
   int[] target128 = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
