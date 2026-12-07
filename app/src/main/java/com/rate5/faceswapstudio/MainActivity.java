@@ -1242,7 +1242,7 @@ public final class MainActivity extends Activity {
     private boolean isSupportedModelFilename(String filename) {
         if (filename == null) return false;
         String name = filename.toLowerCase(java.util.Locale.US);
-        return name.endsWith(".onnx") || name.endsWith(".task");
+        return name.endsWith(".onnx") || name.endsWith(".task") || name.endsWith(".tflite");
     }
 
     private void chooseAllModels() {
@@ -1285,6 +1285,8 @@ public final class MainActivity extends Activity {
                 asset = ModelAssetStore.Asset.TWODFAN4;
             } else if (name.contains("hand_landmarker") || name.contains("hand_landmark")) {
                 asset = ModelAssetStore.Asset.HAND_LANDMARKER;
+            } else if (name.contains("object_segmenter") || name.contains("image_segmenter")) {
+                asset = ModelAssetStore.Asset.OBJECT_SEGMENTER;
             } else if (name.contains("face_landmarker") || name.contains("face_mesh") || name.contains("mediapipe")) {
                 asset = ModelAssetStore.Asset.FACE_MESH;
             }
