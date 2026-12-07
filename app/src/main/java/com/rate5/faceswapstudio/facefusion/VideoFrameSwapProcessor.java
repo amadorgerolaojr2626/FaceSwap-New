@@ -351,6 +351,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             catch (Exception error) { if (failure == null) failure = error; }
         if (handOcclusionDetector != null) try { handOcclusionDetector.close(); }
             catch (Exception error) { if (failure == null) failure = error; }
+        if (objectSegmenter != null) try { objectSegmenter.close(); }
+            catch (Exception error) { if (failure == null) failure = error; }
         if (failure != null) throw failure;
     }
 }
