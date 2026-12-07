@@ -34,7 +34,7 @@ public final class FaceFusionInSwapperPipeline {
   * target-mouth preservation slightly for protruding tongue frames. */
  public static Bitmap swapSelectedTargetFaceAndCompositeWithMeshForVideo(Bitmap source,
         ScrfdOutputDecoder.Detection sf, float[] sourceMesh478,
-        Bitmap target, ScrfdOutputDecoder.Detection tf, float[] targetMesh478,
+        float[] sourceEmbedding, Bitmap target, ScrfdOutputDecoder.Detection tf, float[] targetMesh478,
         ArcFaceOnnxRunner arc, InSwapperOnnxRunner swap, float[] emap,
         float weight, int feather) throws Exception {
   float[] sourceFive = MediaPipeFaceMeshLandmarker.toFivePoints(sourceMesh478);
