@@ -135,12 +135,10 @@ public final class MediaPipeObjectSegmenter implements AutoCloseable {
 
             for (int y = top; y <= bottom; y++) {
                 int my = Math.min(maskHeight - 1,
-                        Math.max(0, (int) ((long) (y - top) * maskHeight / roiHeight
-                                + (long) top * maskHeight / height)));
+                        Math.max(0, (int) ((long) y * maskHeight / height)));
                 for (int x = left; x <= right; x++) {
                     int mx = Math.min(maskWidth - 1,
-                            Math.max(0, (int) ((long) (x - left) * maskWidth / roiWidth
-                                    + (long) left * maskWidth / width)));
+                            Math.max(0, (int) ((long) x * maskWidth / width)));
                     int categoryId = bytes.get(my * maskWidth + mx) & 0xff;
                     if (categoryId < objectClass.length && objectClass[categoryId]) {
                         mask[y * width + x] = 1.0f;
