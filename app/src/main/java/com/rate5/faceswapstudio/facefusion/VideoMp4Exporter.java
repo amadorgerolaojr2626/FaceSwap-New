@@ -437,30 +437,45 @@ public final class VideoMp4Exporter {
         int uRow = planes[1].getRowStride(), uPixel = planes[1].getPixelStride();
         int vRow = planes[2].getRowStride(), vPixel = planes[2].getPixelStride();
 
+        // Walk each row with incrementing offsets instead of recalculating
+        // full-frame and plane indices for every pixel.
         for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int color = pixels[y * width + x];
+            int pixelIndex = y * width;
+            int yPlaneIndex = y * yRow;
+            for (int x = 0; x < width; x++, pixelIndex++, yPlaneIndex += yPixel) {
+                int color = pixels[pixelIndex];
                 int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
                 int yy = clamp((int) (Y_R[r] + Y_G[g] + Y_B[b]));
-                yBuffer.put(y * yRow + x * yPixel, (byte) yy);
+                yBuffer.put(yPlaneIndex, (byte) yy);
             }
         }
+
+        // The exporter validates even frame dimensions. Unroll each 2x2
+        // chroma block: this keeps the same four-pixel average and conversion.
         for (int y = 0; y < height; y += 2) {
-            for (int x = 0; x < width; x += 2) {
-                int rSum = 0, gSum = 0, bSum = 0, count = 0;
-                for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
-                    int color = pixels[(y + dy) * width + x + dx];
-                    rSum += (color >> 16) & 255;
-                    gSum += (color >> 8) & 255;
-                    bSum += color & 255;
-                    count++;
-                }
-                int r = rSum / count, g = gSum / count, b = bSum / count;
+            int topRow = y * width;
+            int bottomRow = topRow + width;
+            int chromaRow = (y / 2) * uRow;
+            int chromaRowV = (y / 2) * vRow;
+            int uPlaneIndex = chromaRow;
+            int vPlaneIndex = chromaRowV;
+            for (int x = 0; x < width; x += 2,
+                    uPlaneIndex += uPixel, vPlaneIndex += vPixel) {
+                int topLeft = pixels[topRow + x];
+                int topRight = pixels[topRow + x + 1];
+                int bottomLeft = pixels[bottomRow + x];
+                int bottomRight = pixels[bottomRow + x + 1];
+                int rSum = ((topLeft >> 16) & 255) + ((topRight >> 16) & 255)
+                        + ((bottomLeft >> 16) & 255) + ((bottomRight >> 16) & 255);
+                int gSum = ((topLeft >> 8) & 255) + ((topRight >> 8) & 255)
+                        + ((bottomLeft >> 8) & 255) + ((bottomRight >> 8) & 255);
+                int bSum = (topLeft & 255) + (topRight & 255)
+                        + (bottomLeft & 255) + (bottomRight & 255);
+                int r = rSum / 4, g = gSum / 4, b = bSum / 4;
                 int u = clamp((int) (U_R[r] + U_G[g] + U_B[b] + 128));
                 int v = clamp((int) (V_R[r] + V_G[g] + V_B[b] + 128));
-                int cx = x / 2, cy = y / 2;
-                uBuffer.put(cy * uRow + cx * uPixel, (byte) u);
-                vBuffer.put(cy * vRow + cx * vPixel, (byte) v);
+                uBuffer.put(uPlaneIndex, (byte) u);
+                vBuffer.put(vPlaneIndex, (byte) v);
             }
         }
     }
