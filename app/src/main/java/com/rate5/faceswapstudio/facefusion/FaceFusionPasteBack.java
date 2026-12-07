@@ -663,36 +663,41 @@ public final class FaceFusionPasteBack {
                 || generated.length != 3 * size * size
                 || reference.length != size * size) return;
         int plane = size * size;
-        final double strength = 0.20;
+        // A restrained luminance-only detail pass avoids colored halos and grain.
+        final double strength = 0.055;
         for (int y = 2; y < size - 2; y++) {
             double ny = (y + 0.5) / size;
             for (int x = 2; x < size - 2; x++) {
                 double nx = (x + 0.5) / size;
-                // Soft skin-only patches: cheeks and forehead.
+                // Soft cheek and forehead zones; avoid eyes, brows, nose and mouth.
                 double left = ellipse(nx, ny, 0.31, 0.62, 0.105, 0.13);
                 double right = ellipse(nx, ny, 0.69, 0.62, 0.105, 0.13);
                 double forehead = ellipse(nx, ny, 0.50, 0.30, 0.13, 0.075);
                 double gate = Math.max(left, Math.max(right, forehead));
                 if (gate <= 0.0) continue;
-                int index = y * size + x;
-                int center = reference[index];
-                for (int channel = 0; channel < 3; channel++) {
-                    int shift = (2 - channel) * 8;
-                    double sum = 0.0;
-                    // 3x3 Gaussian low-pass; the difference is fine texture only.
-                    for (int ky = -1; ky <= 1; ky++) {
-                        for (int kx = -1; kx <= 1; kx++) {
-                            int pixel = reference[(y + ky) * size + x + kx];
-                            double weight = (kx == 0 ? 2.0 : 1.0)
-                                    * (ky == 0 ? 2.0 : 1.0);
-                            sum += ((pixel >>> shift) & 255) * weight;
-                        }
+
+                double centerLuma = 0.0;
+                double lowLuma = 0.0;
+                for (int ky = -1; ky <= 1; ky++) {
+                    for (int kx = -1; kx <= 1; kx++) {
+                        int pixel = reference[(y + ky) * size + x + kx];
+                        double red = (pixel >>> 16) & 255;
+                        double green = (pixel >>> 8) & 255;
+                        double blue = pixel & 255;
+                        double luma = (0.299 * red + 0.587 * green + 0.114 * blue) / 255.0;
+                        double weight = (kx == 0 ? 2.0 : 1.0)
+                                * (ky == 0 ? 2.0 : 1.0);
+                        lowLuma += luma * weight;
+                        if (kx == 0 && ky == 0) centerLuma = luma;
                     }
-                    double low = sum / 16.0;
-                    double detail = (((center >>> shift) & 255) - low) / 255.0;
+                }
+                double detail = Math.max(-0.12, Math.min(0.12, centerLuma - lowLuma / 16.0));
+                double delta = detail * strength * gate;
+                int index = y * size + x;
+                for (int channel = 0; channel < 3; channel++) {
                     int offset = channel * plane + index;
-                    double value = generated[offset] + detail * strength * gate;
-                    generated[offset] = (float) Math.max(0.0, Math.min(1.0, value));
+                    generated[offset] = (float) Math.max(0.0,
+                            Math.min(1.0, generated[offset] + delta));
                 }
             }
         }
