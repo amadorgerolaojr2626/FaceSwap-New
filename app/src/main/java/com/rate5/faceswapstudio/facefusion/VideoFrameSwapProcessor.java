@@ -3,7 +3,6 @@ package com.rate5.faceswapstudio.facefusion;
 import android.content.Context;
 import android.graphics.Bitmap;
 
-import com.rate5.faceswapstudio.ModelAssetStore;
 
 import java.io.File;
 import java.util.List;
