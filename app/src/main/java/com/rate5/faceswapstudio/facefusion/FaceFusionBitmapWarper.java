@@ -23,6 +23,13 @@ public final class FaceFusionBitmapWarper {
     public static int[] warpToArgbPixels(
             Bitmap source, float[] landmarksXY, FaceLandmarkAlignment.Template template,
             int[] sourcePixelsScratch) {
+        return warpToArgbPixels(source, landmarksXY, template, sourcePixelsScratch, null);
+    }
+
+    /** Video overload reusing both source-frame and destination-crop pixel storage. */
+    public static int[] warpToArgbPixels(
+            Bitmap source, float[] landmarksXY, FaceLandmarkAlignment.Template template,
+            int[] sourcePixelsScratch, int[] outputPixelsScratch) {
         if (source == null || source.isRecycled()) {
             throw new IllegalArgumentException("A valid source bitmap is required.");
         }
@@ -41,7 +48,10 @@ public final class FaceFusionBitmapWarper {
         }
 
         int size = template.size;
-        int[] output = new int[size * size];
+        int outputCount = size * size;
+        int[] output = outputPixelsScratch != null
+                && outputPixelsScratch.length == outputCount
+                ? outputPixelsScratch : new int[outputCount];
         for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
                 double dx = x - matrix[2];
