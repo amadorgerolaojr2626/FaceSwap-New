@@ -2,7 +2,7 @@ name: Android debug build
 
 on:
   push:
-    branches: [ "android-facefusion-foundation", "feature/mediapipe-478-foundation-sync" ]
+    branches: [ "android-facefusion-foundation", "feature/mediapipe-478-foundation-sync", "fix/video-inner-mouth-preservation" ]
   pull_request:
     branches: [ "android-facefusion-foundation" ]
   workflow_dispatch:
