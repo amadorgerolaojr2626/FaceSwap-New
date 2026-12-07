@@ -98,7 +98,21 @@ public final class FaceFusionPasteBack {
             float[] targetLandmarks68, int[] targetAlignedArgb,
             boolean extendedMouthPreservation, int[] originalPixelsScratch,
             int[] composedPixelsScratch) {
-        if ( target == null || target.isRecycled()) {
+        return compose(target, generatedNchwRgb, sourceToCrop, cropSize,
+                featherPixels, targetLandmarks, targetLandmarks68, targetAlignedArgb,
+                extendedMouthPreservation, originalPixelsScratch, composedPixelsScratch,
+                null, null);
+    }
+
+    /** Video-only overload reusing crop-sized color and detail buffers. */
+    public static Bitmap compose(
+            Bitmap target, float[] generatedNchwRgb, double[] sourceToCrop,
+            int cropSize, int featherPixels, float[] targetLandmarks,
+            float[] targetLandmarks68, int[] targetAlignedArgb,
+            boolean extendedMouthPreservation, int[] originalPixelsScratch,
+            int[] composedPixelsScratch, float[] colorMatchScratch,
+            float[] sharpenScratch) {
+        if (target == null || target.isRecycled()) {
             throw new IllegalArgumentException("A valid target bitmap is required.");
         }
         if (generatedNchwRgb == null || generatedNchwRgb.length != 3 * cropSize * cropSize) {
@@ -124,12 +138,12 @@ public final class FaceFusionPasteBack {
         double[][] landmarkMask = buildLandmarkMask(targetLandmarks68, a, b, tx, c, d, ty);
         // Match only low-frequency skin color from cheek/forehead patches; keep identity detail intact.
         float[] colorMatchedRgb = targetAlignedArgb != null
-                ? matchSkinColor(generatedNchwRgb, targetAlignedArgb, cropSize)
+                ? matchSkinColor(generatedNchwRgb, targetAlignedArgb, cropSize, colorMatchScratch)
                 : generatedNchwRgb;
         // Keep sharpening restrained so color/texture differences are not amplified.
         float[] eyeEnhancedRgb = landmarkMask != null
                 ? sharpenFacialDetails(colorMatchedRgb, cropSize, targetLandmarks68,
-                        a, b, tx, c, d, ty)
+                        a, b, tx, c, d, ty, sharpenScratch)
                 : colorMatchedRgb;
 
         int width = target.getWidth();
@@ -398,9 +412,10 @@ public final class FaceFusionPasteBack {
      * model output and resampling without globally sharpening facial skin.
      */
     private static float[] sharpenFacialDetails(float[] chw, int size, float[] points,
-            double a, double b, double tx, double c, double d, double ty) {
+            double a, double b, double tx, double c, double d, double ty,
+            float[] outputScratch) {
         if (chw == null || points == null || size < 3) return chw;
-        if (points.length == 478 * 2) return sharpenMeshDetails(chw, size, points, a, b, tx, c, d, ty);
+        if (points.length == 478 * 2) return sharpenMeshDetails(chw, size, points, a, b, tx, c, d, ty, outputScratch);
         if (points.length != 136) return chw;
         double[] left = average(points, 36, 42);
         double[] right = average(points, 42, 48);
@@ -423,7 +438,9 @@ public final class FaceFusionPasteBack {
         double[] radiiY = {eyeRadiusY, eyeRadiusY, noseRadiusY};
         double[] strengths = {0.18, 0.18, 0.12};
         int plane = size * size;
-        float[] result = chw.clone();
+        float[] result = outputScratch != null && outputScratch.length == chw.length
+                && outputScratch != chw ? outputScratch : new float[chw.length];
+        System.arraycopy(chw, 0, result, 0, chw.length);
 
         for (int region = 0; region < centers.length; region++) {
             double[] center = centers[region];
@@ -497,7 +514,8 @@ public final class FaceFusionPasteBack {
     }
 
     private static float[] sharpenMeshDetails(float[] chw, int size, float[] points,
-            double a, double b, double tx, double c, double d, double ty) {
+            double a, double b, double tx, double c, double d, double ty,
+            float[] outputScratch) {
         double[] eyeA = averageIndices(points, new int[]{33,133,159,145});
         double[] eyeB = averageIndices(points, new int[]{362,263,386,374});
         double[] left = mapPoint(eyeA[0], eyeA[1], a, b, tx, c, d, ty);
@@ -513,7 +531,9 @@ public final class FaceFusionPasteBack {
         double[] radiiX = {rx, rx, nrx}, radiiY = {ry, ry, nry};
         double[] strengths = {0.48, 0.48, 0.30};
         int plane = size * size;
-        float[] result = chw.clone();
+        float[] result = outputScratch != null && outputScratch.length == chw.length
+                && outputScratch != chw ? outputScratch : new float[chw.length];
+        System.arraycopy(chw, 0, result, 0, chw.length);
         for (int region = 0; region < centers.length; region++) {
             double[] center = centers[region];
             int x1 = clamp((int)Math.floor(center[0]-radiiX[region]-1),1,size-1);
@@ -546,7 +566,8 @@ public final class FaceFusionPasteBack {
      * aligned target crop. The gain/offset are damped to avoid washing out
      * the generated identity or importing target facial features.
      */
-    private static float[] matchSkinColor(float[] generated, int[] reference, int size) {
+    private static float[] matchSkinColor(float[] generated, int[] reference, int size,
+            float[] outputScratch) {
         if (generated == null || reference == null || generated.length != 3 * size * size
                 || reference.length != size * size || size < 32) return generated;
         int plane = size * size;
@@ -587,7 +608,9 @@ public final class FaceFusionPasteBack {
             double raw = stdR[ch] / stdG[ch];
             gain[ch] = Math.max(0.82, Math.min(1.22, 1.0 + (raw - 1.0) * 0.55));
         }
-        float[] out = generated.clone();
+        float[] out = outputScratch != null && outputScratch.length == generated.length
+                && outputScratch != generated ? outputScratch : new float[generated.length];
+        System.arraycopy(generated, 0, out, 0, generated.length);
         for (int i = 0; i < plane; i++) for (int ch = 0; ch < 3; ch++) {
             double v = generated[ch * plane + i];
             double adjusted = meanG[ch] + (v - meanG[ch]) * gain[ch]
