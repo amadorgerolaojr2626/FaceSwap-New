@@ -149,6 +149,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         if (targetFace == null) return null;
 
         Bitmap result;
+        float[] mouthMeshForFrame = null;
         if (meshLandmarker != null) {
             if (cachedSourceMesh478 == null || cachedSourceImage != sourceImage
                     || cachedSourceFace != sourceFace) {
@@ -176,6 +177,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             if (targetMesh.landmarkCount != 478) {
                 throw new IllegalStateException("MediaPipe did not return 478 target landmarks.");
             }
+            mouthMeshForFrame = targetMesh.pointsXY;
             result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndCompositeWithMeshForVideo(
                     sourceImage, sourceFace, cachedSourceMesh478, cachedSourceEmbedding,
                     frame, targetFace, targetMesh.pointsXY, arcFace, swapper, emap,
@@ -214,6 +216,26 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             result = FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
                     sourceImage, sourceFace, frame, targetFace,
                     arcFace, swapper, emap, weight, featherPixels);
+        }
+        // Preserve the target's real inner-mouth pixels on every video frame.
+        // This keeps visible teeth, gums, tongue, and small objects crossing the
+        // lip opening from being replaced by the source identity. The optional
+        // lower extension is conservative and is not semantic tongue tracking.
+        if (mouthMeshForFrame != null) {
+            int[] originalPixels = new int[requiredPixels];
+            int[] swappedPixels = new int[requiredPixels];
+            frame.getPixels(originalPixels, 0, frame.getWidth(),
+                    0, 0, frame.getWidth(), frame.getHeight());
+            result.getPixels(swappedPixels, 0, frame.getWidth(),
+                    0, 0, frame.getWidth(), frame.getHeight());
+            MouthPreservationMask.apply(swappedPixels, originalPixels,
+                    frame.getWidth(), frame.getHeight(), mouthMeshForFrame, true);
+            Bitmap mouthPreserved = Bitmap.createBitmap(frame.getWidth(),
+                    frame.getHeight(), Bitmap.Config.ARGB_8888);
+            mouthPreserved.setPixels(swappedPixels, 0, frame.getWidth(),
+                    0, 0, frame.getWidth(), frame.getHeight());
+            if (result != frame && !result.isRecycled()) result.recycle();
+            result = mouthPreserved;
         }
         if (handOcclusionDetector != null) {
             float[] handMask = handOcclusionDetector.detectMask(frame);
