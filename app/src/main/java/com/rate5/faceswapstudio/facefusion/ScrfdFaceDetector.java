@@ -64,7 +64,7 @@ public final class ScrfdFaceDetector implements AutoCloseable {
             ScrfdInputPreprocessor.prepareNchw(
                     pixelScratch, resizedWidth, resizedHeight,
                     detectorWidth, detectorHeight, inputScratch);
-            float[][] outputs = runner.run(inputScratch);
+            float[][] outputs = runner.runPreprocessed(inputScratch);
             return ScrfdOutputDecoder.decode(
                     outputs, originalWidth, originalHeight,
                     detectorWidth, detectorHeight,
