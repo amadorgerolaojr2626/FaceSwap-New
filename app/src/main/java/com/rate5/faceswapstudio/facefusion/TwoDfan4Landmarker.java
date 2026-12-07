@@ -6,9 +6,17 @@ public final class TwoDfan4Landmarker {
  private TwoDfan4Landmarker(){}
  public static Result detect(Bitmap image,ScrfdOutputDecoder.Detection face,TwoDfan4OnnxRunner runner)throws Exception{
   if(image==null||image.isRecycled()||face==null||runner==null)throw new IllegalArgumentException("Image, selected face, and 2DFAN4 runner are required.");
-  float bw=Math.max(1f,face.box[2]-face.box[0]),bh=Math.max(1f,face.box[3]-face.box[1]),scale=195f/Math.max(bw,bh);
+  float bw=Math.max(1f,face.box[2]-face.box[0]),bh=Math.max(1f,face.box[3]-face.box[1]);
+  // Rotate the face upright before inference. Size the crop from the rotated
+  // bounding-box extents, not the unrotated detector box: at 35-45 degrees a
+  // square face box grows by up to sqrt(2), and the old scale clipped cheeks,
+  // forehead or chin at the 256px crop boundary, producing warped landmarks.
+  double roll=Math.atan2(face.landmarks[3]-face.landmarks[1],face.landmarks[2]-face.landmarks[0]);
+  double ang=-roll,co=Math.cos(ang),si=Math.sin(ang);
+  double rotatedWidth=Math.abs(co)*bw+Math.abs(si)*bh;
+  double rotatedHeight=Math.abs(si)*bw+Math.abs(co)*bh;
+  float scale=(float)(195.0/Math.max(rotatedWidth,rotatedHeight));
   double tx=(256-(face.box[0]+face.box[2])*scale)*.5,ty=(256-(face.box[1]+face.box[3])*scale)*.5;
-  double roll=Math.atan2(face.landmarks[3]-face.landmarks[1],face.landmarks[2]-face.landmarks[0]),ang=-roll,co=Math.cos(ang),si=Math.sin(ang);
   double a=co*scale,b=-si*scale,c=si*scale,d=co*scale;
   double mx=co*tx-si*ty+128-co*128+si*128,my=si*tx+co*ty+128-si*128-co*128,det=a*d-b*c;
   if(!Double.isFinite(det)||Math.abs(det)<1e-12)throw new IllegalArgumentException("2DFAN4 crop transform is invalid.");
