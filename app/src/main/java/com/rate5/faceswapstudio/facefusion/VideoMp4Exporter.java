@@ -226,6 +226,7 @@ public final class VideoMp4Exporter {
         private final long trimStartUs;
         private final long trimEndUs;
         private final ByteBuffer buffer;
+        private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
         private long sampleTimeUs;
         private boolean hasSample;
 
@@ -268,12 +269,11 @@ public final class VideoMp4Exporter {
                 hasSample = false;
                 return;
             }
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            info.set(0, size, Math.max(0L, sampleTimeUs - trimStartUs),
+            bufferInfo.set(0, size, Math.max(0L, sampleTimeUs - trimStartUs),
                     extractor.getSampleFlags());
             buffer.position(0);
             buffer.limit(size);
-            muxer.writeSampleData(outputTrack, buffer, info);
+            muxer.writeSampleData(outputTrack, buffer, bufferInfo);
         }
 
         void advance() {
