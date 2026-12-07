@@ -75,6 +75,19 @@ public final class MediaPipeObjectSegmenter implements AutoCloseable {
                 throw new IllegalArgumentException(
                         "Choose a MediaPipe ImageSegmenter model with a background category.");
             }
+            boolean supportedOccluder = false;
+            for (String label : probe.labels) {
+                if (label != null && OCCLUDER_LABELS.contains(
+                        label.trim().toLowerCase(Locale.US))) {
+                    supportedOccluder = true;
+                    break;
+                }
+            }
+            if (!supportedOccluder) {
+                throw new IllegalArgumentException(
+                        "This model has no supported object categories. Choose a model " +
+                        "that can identify items such as cups, bottles, phones, or food.");
+            }
         } finally {
             probe.close();
         }
