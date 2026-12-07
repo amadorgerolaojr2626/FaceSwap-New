@@ -95,27 +95,22 @@ public final class InSwapperOnnxRunner implements AutoCloseable {
              OrtSession.Result result = session.run(createInputs(sourceTensor, targetTensor),
                     Collections.singleton(outputName))) {
 
-            Object value = result.get(outputName).get().getValue();
-            if (!(value instanceof float[][][][])) {
+            Object outputValue = result.get(outputName).get();
+            if (!(outputValue instanceof OnnxTensor)) {
                 throw new IllegalStateException("INSwapper returned an unexpected output data type.");
             }
-            float[][][][] batch = (float[][][][]) value;
-            if (batch.length != 1 || batch[0].length != CROP_CHANNELS
-                    || batch[0][0].length != CROP_SIZE
-                    || batch[0][0][0].length != CROP_SIZE) {
+            // Avoid materializing a deeply nested float[1][3][128][128] array
+            // on every frame. ONNX Runtime's flat tensor buffer preserves the
+            // same NCHW order and lets the video path reuse its existing array.
+            FloatBuffer outputBuffer = ((OnnxTensor) outputValue).getFloatBuffer();
+            int expectedOutputLength = CROP_CHANNELS * CROP_SIZE * CROP_SIZE;
+            if (outputBuffer == null || outputBuffer.remaining() != expectedOutputLength) {
                 throw new IllegalStateException("INSwapper returned an unexpected output shape.");
             }
 
             float[] flattened = reuseOutputBuffer
-                    ? videoOutputScratch : new float[CROP_CHANNELS * CROP_SIZE * CROP_SIZE];
-            int index = 0;
-            for (int channel = 0; channel < CROP_CHANNELS; channel++) {
-                for (int y = 0; y < CROP_SIZE; y++) {
-                    for (int x = 0; x < CROP_SIZE; x++) {
-                        flattened[index++] = batch[0][channel][y][x];
-                    }
-                }
-            }
+                    ? videoOutputScratch : new float[expectedOutputLength];
+            outputBuffer.get(flattened);
             return flattened;
         }
     }
