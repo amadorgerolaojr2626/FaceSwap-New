@@ -64,7 +64,7 @@ public final class FaceFusionInSwapperPipeline {
   float[] balanced = InSwapperEmbeddingPreprocessor.balanceSourceEmbedding(projected, targetEmbedding, weight);
   int[] target128 = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
           FaceLandmarkAlignment.Template.ARCFACE_128);
-  return swap.run(balanced, InSwapperCropPreprocessor.prepareTargetNchwRgb(target128));
+  return swap.runForVideo(balanced, InSwapperCropPreprocessor.prepareTargetNchwRgb(target128));
  }
  public static float[] swapSelectedTargetFace(Bitmap source,ScrfdOutputDecoder.Detection sf,Bitmap target,ScrfdOutputDecoder.Detection tf,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight)throws Exception{
   if(sf==null||tf==null)throw new IllegalArgumentException("Selected source and target faces are required.");
