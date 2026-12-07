@@ -325,6 +325,7 @@ public final class VideoMp4Exporter {
     }
 
     private static final class MuxState {
+        final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
         int track = -1;
         boolean started;
         boolean eos;
@@ -359,7 +360,7 @@ public final class VideoMp4Exporter {
 
     private static void drain(MediaCodec codec, MediaMuxer muxer, boolean wait,
                               MuxState state) throws Exception {
-        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        MediaCodec.BufferInfo info = state.bufferInfo;
         while (true) {
             int outputIndex = codec.dequeueOutputBuffer(info, wait ? 10_000 : 0);
             if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
