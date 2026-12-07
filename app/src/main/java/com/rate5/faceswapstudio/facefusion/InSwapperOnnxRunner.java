@@ -35,7 +35,7 @@ public final class InSwapperOnnxRunner implements AutoCloseable {
 
     private final OrtEnvironment environment;
     private final OrtSession session;
-    private final String outputName;
+    private final String outputName;\n    private final float[] videoOutputScratch =\n            new float[CROP_CHANNELS * CROP_SIZE * CROP_SIZE];
 
     public InSwapperOnnxRunner(String modelPath) throws Exception {
         if (modelPath == null || modelPath.trim().isEmpty()) {
@@ -70,6 +70,17 @@ public final class InSwapperOnnxRunner implements AutoCloseable {
      * conversion, as FaceFusion does after converting NCHW back to HWC.
      */
     public synchronized float[] run(float[] sourceEmbedding, float[] targetCrop) throws Exception {
+        return runInternal(sourceEmbedding, targetCrop, false);
+    }
+
+    /** Video-only path: the generated crop is consumed immediately by the compositor,
+     * so its flat output buffer can be reused safely on the next frame. */
+    synchronized float[] runForVideo(float[] sourceEmbedding, float[] targetCrop) throws Exception {
+        return runInternal(sourceEmbedding, targetCrop, true);
+    }
+
+    private float[] runInternal(float[] sourceEmbedding, float[] targetCrop,
+                                boolean reuseOutputBuffer) throws Exception {
         requireLength(sourceEmbedding, EMBEDDING_LENGTH, "sourceEmbedding");
         requireLength(targetCrop, CROP_CHANNELS * CROP_SIZE * CROP_SIZE, "targetCrop");
         requireFinite(sourceEmbedding, "sourceEmbedding");
@@ -93,7 +104,8 @@ public final class InSwapperOnnxRunner implements AutoCloseable {
                 throw new IllegalStateException("INSwapper returned an unexpected output shape.");
             }
 
-            float[] flattened = new float[CROP_CHANNELS * CROP_SIZE * CROP_SIZE];
+            float[] flattened = reuseOutputBuffer
+                    ? videoOutputScratch : new float[CROP_CHANNELS * CROP_SIZE * CROP_SIZE];
             int index = 0;
             for (int channel = 0; channel < CROP_CHANNELS; channel++) {
                 for (int y = 0; y < CROP_SIZE; y++) {
