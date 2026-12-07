@@ -110,6 +110,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         if (meshLandmarker != null) {
             if (cachedSourceMesh478 == null || cachedSourceImage != sourceImage
                     || cachedSourceFace != sourceFace) {
+                cachedSourceEmbedding = null;
                 MediaPipeFaceMeshLandmarker.Result sourceMesh =
                         meshLandmarker.detect(sourceImage, sourceFace);
                 cachedSourceMesh478 = sourceMesh.landmarkCount == 478
