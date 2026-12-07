@@ -38,7 +38,8 @@ public final class FaceFusionInSwapperPipeline {
         ArcFaceOnnxRunner arc, InSwapperOnnxRunner swap, float[] emap,
         float weight, int feather, int[] framePixelScratch,
         int[] composedPixelScratch, float[] colorMatchScratch,
-        float[] sharpenScratch) throws Exception {
+        float[] sharpenScratch, int[] target112Scratch, int[] target128Scratch,
+        int[] targetAlignedScratch) throws Exception {
   float[] sourceFive = MediaPipeFaceMeshLandmarker.toFivePoints(sourceMesh478);
   float[] targetFive = MediaPipeFaceMeshLandmarker.toFivePoints(targetMesh478);
   float[] generated = swapSelectedTargetFaceFromCachedSourceEmbedding(
@@ -46,7 +47,7 @@ public final class FaceFusionInSwapperPipeline {
   double[] transform = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
           targetFive, FaceLandmarkAlignment.Template.ARCFACE_128);
   int[] targetAligned = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
-          FaceLandmarkAlignment.Template.ARCFACE_128, framePixelScratch);
+          FaceLandmarkAlignment.Template.ARCFACE_128, framePixelScratch, targetAlignedScratch);
   return FaceFusionPasteBack.compose(target, generated, transform, 128,
           feather, targetFive, targetMesh478, targetAligned, true,
           framePixelScratch, composedPixelScratch, colorMatchScratch, sharpenScratch);
@@ -61,12 +62,12 @@ public final class FaceFusionInSwapperPipeline {
    throw new IllegalArgumentException("Cached source embedding, target, landmarks, and model runners are required.");
   }
   int[] target112 = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
-          FaceLandmarkAlignment.Template.ARCFACE_112_V2, framePixelScratch);
+          FaceLandmarkAlignment.Template.ARCFACE_112_V2, framePixelScratch, target112Scratch);
   float[] targetEmbedding = arc.runPreprocessed(ArcFaceEmbeddingPreprocessor.prepareNchwRgb(target112));
   float[] projected = InSwapperEmbeddingPreprocessor.prepareSourceEmbedding(sourceEmbedding, emap);
   float[] balanced = InSwapperEmbeddingPreprocessor.balanceSourceEmbedding(projected, targetEmbedding, weight);
   int[] target128 = FaceFusionBitmapWarper.warpToArgbPixels(target, targetFive,
-          FaceLandmarkAlignment.Template.ARCFACE_128, framePixelScratch);
+          FaceLandmarkAlignment.Template.ARCFACE_128, framePixelScratch, target128Scratch);
   return swap.runForVideo(balanced, InSwapperCropPreprocessor.prepareTargetNchwRgb(target128));
  }
  public static float[] swapSelectedTargetFace(Bitmap source,ScrfdOutputDecoder.Detection sf,Bitmap target,ScrfdOutputDecoder.Detection tf,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight)throws Exception{
