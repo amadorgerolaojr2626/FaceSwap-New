@@ -20,7 +20,8 @@ public final class ModelAssetStore {
         INSWAPPER("inswapper_128_fp16.onnx"),
         TWODFAN4("2dfan4.onnx"),
         FACE_MESH("face_landmarker.task"),
-        HAND_LANDMARKER("hand_landmarker.task");
+        HAND_LANDMARKER("hand_landmarker.task"),
+        OBJECT_SEGMENTER("object_segmenter.tflite");
 
         final String filename;
         Asset(String filename) { this.filename = filename; }
@@ -101,6 +102,9 @@ public final class ModelAssetStore {
                 break;
             case HAND_LANDMARKER:
                 MediaPipeHandOcclusionDetector.validate(context, model);
+                break;
+            case OBJECT_SEGMENTER:
+                MediaPipeObjectSegmenter.validate(context, model);
                 break;
             default:
                 throw new IllegalArgumentException("Unsupported model type.");
