@@ -3,6 +3,8 @@ package com.rate5.faceswapstudio.facefusion;
 import android.content.Context;
 import android.graphics.Bitmap;
 
+import com.rate5.faceswapstudio.ModelAssetStore;
+
 import java.io.File;
 import java.util.List;
 
@@ -17,6 +19,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     private final InSwapperOnnxRunner swapper;
     private final TwoDfan4OnnxRunner landmarker;
     private final MediaPipeFaceMeshLandmarker meshLandmarker;
+    private final MediaPipeHandOcclusionDetector handOcclusionDetector;
     private final float[] emap;
     private final float weight;
     private final int featherPixels;
@@ -74,6 +77,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         InSwapperOnnxRunner ins = null;
         TwoDfan4OnnxRunner fan = null;
         MediaPipeFaceMeshLandmarker mesh = null;
+        MediaPipeHandOcclusionDetector hands = null;
         try {
             arc = new ArcFaceOnnxRunner(arcFaceModel.getAbsolutePath());
             ins = new InSwapperOnnxRunner(swapperModel.getAbsolutePath());
@@ -83,15 +87,28 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
             } else if (landmarkModel != null && landmarkModel.isFile()) {
                 fan = new TwoDfan4OnnxRunner(landmarkModel.getAbsolutePath());
             }
+            if (context != null) {
+                File handModel = ModelAssetStore.getInstalledFile(
+                        context, ModelAssetStore.Asset.HAND_LANDMARKER);
+                if (handModel != null && handModel.isFile()) {
+                    try {
+                        hands = new MediaPipeHandOcclusionDetector(context, handModel);
+                    } catch (Exception optionalHandModelError) {
+                        // Keep video swapping available if the optional hand model cannot initialize.
+                    }
+                }
+            }
             arcFace = arc;
             swapper = ins;
             landmarker = fan;
             meshLandmarker = mesh;
+            handOcclusionDetector = hands;
         } catch (Exception error) {
             if (arc != null) try { arc.close(); } catch (Exception ignored) { }
             if (ins != null) try { ins.close(); } catch (Exception ignored) { }
             if (fan != null) try { fan.close(); } catch (Exception ignored) { }
             if (mesh != null) try { mesh.close(); } catch (Exception ignored) { }
+            if (hands != null) try { hands.close(); } catch (Exception ignored) { }
             try { detector.close(); } catch (Exception ignored) { }
             throw error;
         }
@@ -198,6 +215,12 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                     sourceImage, sourceFace, frame, targetFace,
                     arcFace, swapper, emap, weight, featherPixels);
         }
+        if (handOcclusionDetector != null) {
+            float[] handMask = handOcclusionDetector.detectMask(frame);
+            Bitmap handPreserved = FaceOcclusionCompositor.composite(frame, result, handMask);
+            if (result != frame && !result.isRecycled()) result.recycle();
+            result = handPreserved;
+        }
         updateTrackAnchor(targetFace, frame);
         return result;
     }
@@ -247,6 +270,8 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
         if (landmarker != null) try { landmarker.close(); }
             catch (Exception error) { if (failure == null) failure = error; }
         if (meshLandmarker != null) try { meshLandmarker.close(); }
+            catch (Exception error) { if (failure == null) failure = error; }
+        if (handOcclusionDetector != null) try { handOcclusionDetector.close(); }
             catch (Exception error) { if (failure == null) failure = error; }
         if (failure != null) throw failure;
     }
