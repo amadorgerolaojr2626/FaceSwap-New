@@ -65,4 +65,59 @@ public class FaceLandmarkAlignmentTest {
         }
     }
 
+    @Test
+    public void robustFitPreservesRotatedAndTiltedFaceGeometry() {
+        FaceLandmarkAlignment.Template template =
+                FaceLandmarkAlignment.Template.ARCFACE_128;
+        double[] angles = {Math.toRadians(15), Math.toRadians(30),
+                Math.toRadians(45), Math.toRadians(-30), Math.toRadians(-55)};
+        for (double angle : angles) {
+            float[] points = new float[10];
+            double scale = 1.65;
+            double cos = Math.cos(angle), sin = Math.sin(angle);
+            double centerX = 240.0, centerY = 180.0;
+            for (int i = 0; i < 5; i++) {
+                double tx = template.normalizedPoints[i][0] * 128.0 - 64.0;
+                double ty = template.normalizedPoints[i][1] * 128.0 - 64.0;
+                points[2 * i] = (float) (centerX + scale * (cos * tx - sin * ty));
+                points[2 * i + 1] = (float) (centerY + scale * (sin * tx + cos * ty));
+            }
+
+            double[] matrix = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
+                    points, template);
+            for (int i = 0; i < 5; i++) {
+                float[] mapped = FaceLandmarkAlignment.transformPoint(
+                        matrix, points[2 * i], points[2 * i + 1]);
+                assertEquals(template.normalizedPoints[i][0] * 128.0, mapped[0], 0.15);
+                assertEquals(template.normalizedPoints[i][1] * 128.0, mapped[1], 0.15);
+            }
+        }
+    }
+
+    @Test
+    public void robustFitKeepsTiltWhenOneMouthCornerIsUnreliable() {
+        FaceLandmarkAlignment.Template template =
+                FaceLandmarkAlignment.Template.ARCFACE_128;
+        float[] points = new float[10];
+        double angle = Math.toRadians(38.0);
+        double cos = Math.cos(angle), sin = Math.sin(angle);
+        for (int i = 0; i < 5; i++) {
+            double x = template.normalizedPoints[i][0] * 128.0 - 64.0;
+            double y = template.normalizedPoints[i][1] * 128.0 - 64.0;
+            points[2 * i] = (float) (210.0 + 1.8 * (cos * x - sin * y));
+            points[2 * i + 1] = (float) (160.0 + 1.8 * (sin * x + cos * y));
+        }
+        points[8] += 22.0f;
+        points[9] -= 17.0f;
+
+        double[] matrix = FaceLandmarkAlignment.estimateSimilarityTransformRansac(
+                points, template);
+        for (int i = 0; i < 4; i++) {
+            float[] mapped = FaceLandmarkAlignment.transformPoint(
+                    matrix, points[2 * i], points[2 * i + 1]);
+            assertEquals(template.normalizedPoints[i][0] * 128.0, mapped[0], 0.25);
+            assertEquals(template.normalizedPoints[i][1] * 128.0, mapped[1], 0.25);
+        }
+    }
+
 }
