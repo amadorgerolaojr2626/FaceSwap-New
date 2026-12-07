@@ -619,29 +619,31 @@ public final class FaceFusionPasteBack {
         int baseY = (int) Math.floor(y);
         double fx = x - baseX;
         double fy = y - baseY;
-        double[] wx = cubicWeights(fx);
-        double[] wy = cubicWeights(fy);
         double value = 0.0;
         for (int j = 0; j < 4; j++) {
             int sy = clamp(baseY + j - 1, 0, size - 1);
+            double wy = cubicWeight(fy, j);
             for (int i = 0; i < 4; i++) {
                 int sx = clamp(baseX + i - 1, 0, size - 1);
-                value += unit(data[offset + sy * size + sx]) * wx[i] * wy[j];
+                double wx = cubicWeight(fx, i);
+                value += unit(data[offset + sy * size + sx]) * wx * wy;
             }
         }
         return clamp((int) Math.round(Math.max(0.0, Math.min(1.0, value)) * 255.0),
                 0, 255);
     }
 
-    private static double[] cubicWeights(double t) {
+    /** Returns one Catmull-Rom weight without allocating a per-pixel array. */
+    private static double cubicWeight(double t, int index) {
         double t2 = t * t;
         double t3 = t2 * t;
-        return new double[] {
-                -0.5 * t + t2 - 0.5 * t3,
-                1.0 - 2.5 * t2 + 1.5 * t3,
-                0.5 * t + 2.0 * t2 - 1.5 * t3,
-                -0.5 * t2 + 0.5 * t3
-        };
+        switch (index) {
+            case 0: return -0.5 * t + t2 - 0.5 * t3;
+            case 1: return 1.0 - 2.5 * t2 + 1.5 * t3;
+            case 2: return 0.5 * t + 2.0 * t2 - 1.5 * t3;
+            case 3: return -0.5 * t2 + 0.5 * t3;
+            default: throw new IllegalArgumentException("Cubic weight index must be 0..3.");
+        }
     }
 
     private static double unit(float value) {
