@@ -16,7 +16,7 @@ public final class FaceFusionInSwapperPipeline {
  }
  public static Bitmap swapSelectedTargetFaceAndCompositeWithMesh(Bitmap source,
         ScrfdOutputDecoder.Detection sf, float[] sourceMesh478,
-        float[] sourceEmbedding, Bitmap target, ScrfdOutputDecoder.Detection tf,
+        Bitmap target, ScrfdOutputDecoder.Detection tf,
         float[] targetMesh478, ArcFaceOnnxRunner arc, InSwapperOnnxRunner swap,
         float[] emap, float weight, int feather) throws Exception {
   float[] sourceFive = MediaPipeFaceMeshLandmarker.toFivePoints(sourceMesh478);
