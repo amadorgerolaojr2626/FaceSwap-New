@@ -125,19 +125,19 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                             arcFace, swapper, emap, weight, featherPixels);
                 } else {
                     result = swapWithFivePointFallback(
-                            sourceImage, sourceFace, sourceFace.landmarks,
+                            sourceImage, sourceFace.landmarks,
                             sourceEmbedding, frame, targetFace);
                 }
             } else {
                 float[] sourceEmbedding = getCachedSourceEmbedding(sourceImage, sourceFace.landmarks);
                 result = swapWithFivePointFallback(
-                        sourceImage, sourceFace, sourceFace.landmarks,
+                        sourceImage, sourceFace.landmarks,
                         sourceEmbedding, frame, targetFace);
             }
         } else {
             float[] sourceEmbedding = getCachedSourceEmbedding(sourceImage, sourceFace.landmarks);
             result = swapWithFivePointFallback(
-                    sourceImage, sourceFace, sourceFace.landmarks,
+                    sourceImage, sourceFace.landmarks,
                     sourceEmbedding, frame, targetFace);
         }
 
@@ -146,11 +146,11 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
     }
 
     private Bitmap swapWithFivePointFallback(
-            Bitmap sourceImage, ScrfdOutputDecoder.Detection sourceFace, float[] sourceFive,
+            Bitmap sourceImage, float[] sourceFive,
             float[] sourceEmbedding, Bitmap frame, ScrfdOutputDecoder.Detection targetFace)
             throws Exception {
         return FaceFusionInSwapperPipeline.swapSelectedTargetFaceAndComposite(
-                sourceImage, sourceFace, sourceEmbedding, frame, targetFace,
+                sourceImage, sourceFive, sourceEmbedding, frame, targetFace,
                 arcFace, swapper, emap, weight, featherPixels);
     }
 
