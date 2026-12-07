@@ -6,13 +6,19 @@ public final class FaceFusionInSwapperPipeline {
  public static Bitmap swapSelectedTargetFaceAndComposite(Bitmap source,ScrfdOutputDecoder.Detection sf,Bitmap target,ScrfdOutputDecoder.Detection tf,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight,int feather)throws Exception{
   float[] generated=swapSelectedTargetFace(source,sf.landmarks,target,tf.landmarks,arc,swap,emap,weight);
   double[] transform=FaceLandmarkAlignment.estimateSimilarityTransformRansac(tf.landmarks,FaceLandmarkAlignment.Template.ARCFACE_128);
-  return FaceFusionPasteBack.compose(target,generated,transform,128,feather,tf.landmarks);
+  int[] targetAligned = FaceFusionBitmapWarper.warpToArgbPixels(target,
+          tf.landmarks, FaceLandmarkAlignment.Template.ARCFACE_128);
+  return FaceFusionPasteBack.compose(target, generated, transform, 128,
+          feather, tf.landmarks, null, targetAligned);
  }
  public static Bitmap swapSelectedTargetFaceAndComposite(Bitmap source,ScrfdOutputDecoder.Detection sf,float[] s68,Bitmap target,ScrfdOutputDecoder.Detection tf,float[] t68,ArcFaceOnnxRunner arc,InSwapperOnnxRunner swap,float[] emap,float weight,int feather)throws Exception{
   float[] s5=TwoDfan4Landmarker.toFivePoints(s68),t5=TwoDfan4Landmarker.toFivePoints(t68);
   float[] generated=swapSelectedTargetFace(source,s5,target,t5,arc,swap,emap,weight);
   double[] transform=FaceLandmarkAlignment.estimateSimilarityTransformRansac(t5,FaceLandmarkAlignment.Template.ARCFACE_128);
-  return FaceFusionPasteBack.compose(target,generated,transform,128,feather,tf.landmarks,t68);
+  int[] targetAligned = FaceFusionBitmapWarper.warpToArgbPixels(target, t5,
+          FaceLandmarkAlignment.Template.ARCFACE_128);
+  return FaceFusionPasteBack.compose(target, generated, transform, 128,
+          feather, tf.landmarks, t68, targetAligned);
  }
  public static Bitmap swapSelectedTargetFaceAndCompositeWithMesh(Bitmap source,
         ScrfdOutputDecoder.Detection sf, float[] sourceMesh478,
