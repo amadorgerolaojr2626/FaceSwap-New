@@ -20,12 +20,18 @@ public final class MouthPreservationMask {
     /** Applies the mouth mask to restore original target pixels over a swap. */
     public static void apply(int[] composed, int[] original, int width, int height,
             float[] mesh, boolean extendedVideoTongue) {
+        apply(composed, original, width, height, mesh, extendedVideoTongue,
+                new double[OUTER_LIP.length], new double[OUTER_LIP.length]);
+    }
+
+    /** Allocation-free overload for the stateful video frame processor. */
+    public static void apply(int[] composed, int[] original, int width, int height,
+            float[] mesh, boolean extendedVideoTongue, double[] px, double[] py) {
         if (composed == null || original == null || width <= 0 || height <= 0
                 || composed.length != width * height || original.length != width * height
-                || mesh == null || mesh.length != 478 * 2) return;
-
-        double[] px = new double[OUTER_LIP.length];
-        double[] py = new double[OUTER_LIP.length];
+                || mesh == null || mesh.length != 478 * 2
+                || px == null || py == null
+                || px.length < OUTER_LIP.length || py.length < OUTER_LIP.length) return;
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < OUTER_LIP.length; i++) {
