@@ -676,9 +676,8 @@ public final class FaceFusionPasteBack {
                 if (gate <= 0.0) continue;
                 int index = y * size + x;
                 int center = reference[index];
-                int[] shifts = {16, 8, 0};
                 for (int channel = 0; channel < 3; channel++) {
-                    int shift = shifts[channel];
+                    int shift = (2 - channel) * 8;
                     double sum = 0.0;
                     // 3x3 Gaussian low-pass; the difference is fine texture only.
                     for (int ky = -1; ky <= 1; ky++) {
