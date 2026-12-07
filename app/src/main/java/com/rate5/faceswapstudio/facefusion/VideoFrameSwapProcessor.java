@@ -125,7 +125,7 @@ public final class VideoFrameSwapProcessor implements AutoCloseable {
                             arcFace, swapper, emap, weight, featherPixels);
                 } else {
                     result = swapWithFivePointFallback(
-                            sourceImage, sourceFace.landmarks,
+                            sourceImage, sourceFive,
                             sourceEmbedding, frame, targetFace);
                 }
             } else {
