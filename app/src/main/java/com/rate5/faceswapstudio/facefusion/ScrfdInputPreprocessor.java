@@ -16,18 +16,31 @@ import java.util.Arrays;
 public final class ScrfdInputPreprocessor {
     private ScrfdInputPreprocessor() { }
 
+    /** Allocating compatibility overload for still-image and existing callers. */
     public static float[] prepareNchw(
             int[] resizedArgb, int resizedWidth, int resizedHeight,
             int detectorWidth, int detectorHeight) {
+        int tensorLength = Math.multiplyExact(3,
+                Math.multiplyExact(detectorWidth, detectorHeight));
+        return prepareNchw(resizedArgb, resizedWidth, resizedHeight,
+                detectorWidth, detectorHeight, new float[tensorLength]);
+    }
+
+    /** Fills a caller-owned tensor so video processing can reuse its storage. */
+    public static float[] prepareNchw(
+            int[] resizedArgb, int resizedWidth, int resizedHeight,
+            int detectorWidth, int detectorHeight, float[] tensor) {
         if (resizedArgb == null || resizedWidth <= 0 || resizedHeight <= 0
                 || detectorWidth <= 0 || detectorHeight <= 0
                 || resizedWidth > detectorWidth || resizedHeight > detectorHeight
-                || resizedArgb.length != resizedWidth * resizedHeight) {
-            throw new IllegalArgumentException("Invalid SCRFD RGB image or detector dimensions.");
+                || resizedArgb.length != Math.multiplyExact(resizedWidth, resizedHeight)
+                || tensor == null
+                || tensor.length != Math.multiplyExact(3,
+                        Math.multiplyExact(detectorWidth, detectorHeight))) {
+            throw new IllegalArgumentException("Invalid SCRFD RGB image, tensor buffer, or detector dimensions.");
         }
 
-        int planeSize = detectorWidth * detectorHeight;
-        float[] tensor = new float[3 * planeSize];
+        int planeSize = Math.multiplyExact(detectorWidth, detectorHeight);
         float normalizedBlack = -127.5f / 128.0f;
         Arrays.fill(tensor, 0, planeSize, normalizedBlack);
         Arrays.fill(tensor, planeSize, 2 * planeSize, normalizedBlack);
